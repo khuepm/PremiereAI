@@ -1,10 +1,13 @@
 //! Window chrome: top navigation, side navigation and the screen router.
 
 use crate::components::{icon, icon_filled, label, primary_button};
+use crate::screens::ingest::{IngestEvent, SourceStatus};
+use crate::screens::processing::ProcessingEvent;
 use crate::screens::{
     assets::AssetsScreen, editor::EditorScreen, export::ExportScreen, ingest::IngestScreen, processing::ProcessingScreen,
     settings::SettingsScreen,
 };
+use crate::services;
 use crate::state::{AppState, Screen};
 use crate::theme;
 use gpui::{AnyView, Context, Entity, FontWeight, Window, div, linear_color_stop, linear_gradient, prelude::*, px};
@@ -22,14 +25,54 @@ pub struct Shell {
 impl Shell {
     pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe(&state, |_, _, cx| cx.notify()).detach();
+        let ingest = cx.new(|cx| IngestScreen::new(state.clone(), window, cx));
+        let processing = cx.new(|cx| ProcessingScreen::new(state.clone(), window, cx));
+        cx.subscribe(&ingest, Self::on_ingest_event).detach();
+        cx.subscribe(&processing, |_, _, event: &ProcessingEvent, cx| match event {
+            ProcessingEvent::CancelRequested => services::cancel_ai_draft(cx),
+        })
+        .detach();
         Self {
-            ingest: cx.new(|cx| IngestScreen::new(state.clone(), window, cx)),
-            processing: cx.new(|cx| ProcessingScreen::new(state.clone(), window, cx)),
+            ingest,
+            processing,
             editor: cx.new(|cx| EditorScreen::new(state.clone(), window, cx)),
             assets: cx.new(|cx| AssetsScreen::new(state.clone(), window, cx)),
             export: cx.new(|cx| ExportScreen::new(state.clone(), window, cx)),
             settings: cx.new(|cx| SettingsScreen::new(state.clone(), window, cx)),
             state,
+        }
+    }
+
+    fn on_ingest_event(&mut self, ingest: Entity<IngestScreen>, event: &IngestEvent, cx: &mut Context<Self>) {
+        match event {
+            IngestEvent::DraftRequested(_) => services::start_ai_draft(&self.state, cx),
+            IngestEvent::ConnectSource(ui_id) => {
+                // The UI calls the USB source "usb"; the backend id is "device".
+                let ui_id = ui_id.clone();
+                let backend_id = if ui_id == "usb" { "device".to_string() } else { ui_id.clone() };
+                let state = self.state.clone();
+                let import_id = backend_id.clone();
+                services::connect_source(
+                    &self.state,
+                    &backend_id,
+                    move |result, cx| {
+                        let ok = result.is_ok();
+                        ingest.update(cx, |screen, cx| {
+                            let status = match result {
+                                Ok(label) => SourceStatus::Connected(label),
+                                Err(err) => SourceStatus::Error(err),
+                            };
+                            screen.set_source_status(&ui_id, status, cx);
+                        });
+                        // The phone source delivers files as they are uploaded;
+                        // every other source imports right after connecting.
+                        if ok && import_id != "phone" {
+                            services::import_from_source(&state, &import_id, None, cx);
+                        }
+                    },
+                    cx,
+                );
+            }
         }
     }
 
@@ -39,7 +82,7 @@ impl Shell {
 
     fn top_bar(&self, current: Screen, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = |name: &'static str, screen: Screen, cx: &mut Context<Self>| {
-            let active = current == screen || (screen == Screen::Ingest && current == Screen::Processing);
+            let active = current == screen || (screen == Screen::Editor && current == Screen::Processing);
             div()
                 .id(name)
                 .cursor_pointer()

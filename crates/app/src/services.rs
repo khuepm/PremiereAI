@@ -181,33 +181,104 @@ fn source_by_id(cx: &App, id: &str) -> Option<Arc<dyn MediaSource>> {
 }
 
 /// Runs a source's interactive connection flow (OAuth in the browser,
-/// starting the phone pairing server ...).
-pub fn connect_source(state: &Entity<AppState>, id: &str, cx: &mut App) {
-    let Some(source) = source_by_id(cx, id) else { return };
+/// starting the phone pairing server ...). `on_done` receives the account /
+/// pairing label on success or the error message.
+pub fn connect_source(
+    state: &Entity<AppState>,
+    id: &str,
+    on_done: impl FnOnce(Result<Option<String>, String>, &mut App) + 'static,
+    cx: &mut App,
+) {
+    let Some(source) = source_by_id(cx, id) else {
+        on_done(Err("Unknown source".into()), cx);
+        return;
+    };
     let cancel = CancelToken::new();
     cx.global_mut::<Services>().source_cancel = Some(cancel.clone());
     let name = source.display_name();
     notice(state, format!("Connecting {name}…"), cx);
     let (state_p, state_d) = (state.clone(), state.clone());
     let registry = cx.global::<Services>().sources.clone();
+    let worker_source = source.clone();
     run_job(
         cx,
-        move |progress| source.connect(progress, cancel),
+        move |progress| worker_source.connect(progress, cancel),
         move |update, cx| notice(&state_p, update.message, cx),
         move |result, cx| {
             let pairing = registry.phone.pairing_url();
             let google = registry.google_auth.config();
+            let is_phone = source.id() == registry.phone.id();
             state_d.update(cx, |s, cx| {
                 s.config.google = google;
-                s.phone_pairing_url = pairing;
-                s.notice = Some(match result {
+                s.phone_pairing_url = pairing.clone();
+                s.notice = Some(match &result {
+                    Ok(()) if is_phone => format!("Open {} on your phone to send photos", pairing.clone().unwrap_or_default()),
                     Ok(()) => format!("{name} connected"),
                     Err(err) => format!("{name}: {err}"),
                 });
                 cx.notify();
             });
+            let outcome = match result {
+                Ok(()) if is_phone => Ok(pairing),
+                Ok(()) => Ok(match source.status() {
+                    SourceStatus::Connected { account } => account,
+                    _ => None,
+                }),
+                Err(err) => Err(err.to_string()),
+            };
+            if is_phone && outcome.is_ok() {
+                watch_phone_uploads(&state_d, cx);
+            }
+            on_done(outcome, cx);
         },
     );
+}
+
+/// While the phone pairing server runs, moves files it receives into the
+/// media bin every few seconds.
+fn watch_phone_uploads(state: &Entity<AppState>, cx: &mut App) {
+    let state = state.clone();
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor().timer(std::time::Duration::from_secs(3)).await;
+            let Ok(keep_going) = cx.update(|cx| {
+                let phone = cx.global::<Services>().sources.phone.clone();
+                if !phone.is_running() {
+                    return false;
+                }
+                if phone.received_count() > 0 {
+                    import_received_from_phone(&state, cx);
+                }
+                true
+            }) else {
+                break;
+            };
+            if !keep_going {
+                break;
+            }
+        }
+    })
+    .detach();
+}
+
+fn import_received_from_phone(state: &Entity<AppState>, cx: &mut App) {
+    let phone = cx.global::<Services>().sources.phone.clone();
+    let dest = imports_dir(phone.id());
+    // Listing and moving local files is quick; do it inline to avoid overlapping imports.
+    let mut assets = Vec::new();
+    if std::fs::create_dir_all(&dest).is_ok()
+        && let Ok(page) = phone.list(&ListQuery::default())
+    {
+        for item in &page.items {
+            if let Ok(mut asset) = phone.download(item, &dest, premiere_core::no_progress(), CancelToken::new()) {
+                crate::media::probe(&mut asset);
+                assets.push(asset);
+            }
+        }
+    }
+    if !assets.is_empty() {
+        add_assets(state, assets, 0, cx);
+    }
 }
 
 pub fn disconnect_source(state: &Entity<AppState>, id: &str, cx: &mut App) {
