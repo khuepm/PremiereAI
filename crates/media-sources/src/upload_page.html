@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>Send to PremiereAI</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; background: #0e0e11; color: #e8e8ee; padding: 20px; }
+  h1 { font-size: 20px; margin: 8px 0 4px; }
+  p.sub { margin: 0 0 20px; color: #9a9aa8; font-size: 14px; }
+  label.pick { display: block; text-align: center; padding: 18px; border-radius: 14px; background: #6c5ce7; color: #fff; font-weight: 600; font-size: 17px; }
+  input[type=file] { display: none; }
+  ul { list-style: none; padding: 0; margin: 20px 0 0; }
+  li { background: #18181d; border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
+  .row { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
+  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .state { color: #9a9aa8; flex: none; }
+  .bar { height: 6px; border-radius: 3px; background: #2a2a33; margin-top: 10px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; width: 0; background: #6c5ce7; transition: width .15s; }
+  li.ok .state { color: #55d68a; } li.ok .bar > i { background: #55d68a; }
+  li.err .state { color: #ff6b6b; } li.err .bar > i { background: #ff6b6b; }
+</style>
+</head>
+<body>
+<h1>Send to PremiereAI</h1>
+<p class="sub">Choose photos, videos or audio to send to your computer.</p>
+<label class="pick">Choose files
+  <input id="files" type="file" multiple accept="image/*,video/*,audio/*,.heic,.heif,.mov,.mp4,.m4a">
+</label>
+<ul id="list"></ul>
+<script>
+(function () {
+  var token = new URLSearchParams(location.search).get('t') || '';
+  var list = document.getElementById('list');
+  var queue = [], busy = false;
+
+  document.getElementById('files').addEventListener('change', function (e) {
+    Array.prototype.forEach.call(e.target.files, function (f) { queue.push({ file: f, li: addRow(f) }); });
+    e.target.value = '';
+    next();
+  });
+
+  function addRow(f) {
+    var li = document.createElement('li');
+    li.innerHTML = '<div class="row"><span class="name"></span><span class="state">Waiting</span></div><div class="bar"><i></i></div>';
+    li.querySelector('.name').textContent = f.name;
+    list.insertBefore(li, list.firstChild);
+    return li;
+  }
+
+  function next() {
+    if (busy || !queue.length) return;
+    busy = true;
+    var job = queue.shift(), li = job.li;
+    var state = li.querySelector('.state'), bar = li.querySelector('.bar > i');
+    var xhr = new XMLHttpRequest();
+    xhr.open('PUT', '/upload?t=' + encodeURIComponent(token) + '&name=' + encodeURIComponent(job.file.name));
+    xhr.upload.onprogress = function (ev) {
+      if (!ev.lengthComputable) return;
+      var pct = Math.round(ev.loaded / ev.total * 100);
+      bar.style.width = pct + '%'; state.textContent = pct + '%';
+    };
+    xhr.onload = function () {
+      if (xhr.status === 200) { li.className = 'ok'; bar.style.width = '100%'; state.textContent = 'Sent'; }
+      else { li.className = 'err'; state.textContent = xhr.responseText || ('Error ' + xhr.status); }
+      done();
+    };
+    xhr.onerror = function () { li.className = 'err'; state.textContent = 'Connection lost'; done(); };
+    state.textContent = '0%';
+    xhr.send(job.file);
+  }
+  function done() { busy = false; next(); }
+})();
+</script>
+</body>
+</html>
