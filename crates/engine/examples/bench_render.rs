@@ -80,16 +80,39 @@ fn slideshow(imgs: &[PathBuf], clip_ms: u64, filters: bool) -> Project {
     p
 }
 
+/// Process CPU time (user + system) in seconds; Linux only (0 elsewhere).
+fn cpu_seconds() -> f64 {
+    let Ok(stat) = std::fs::read_to_string("/proc/self/stat") else {
+        return 0.0;
+    };
+    let fields: Vec<&str> = stat.rsplit(')').next().unwrap_or("").split_whitespace().collect();
+    let ticks: f64 =
+        fields.get(11).and_then(|v| v.parse().ok()).unwrap_or(0.0) + fields.get(12).and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    ticks / 100.0
+}
+
 /// Renders `frames` frames (after a 1-frame warm-up that fills the caches).
-fn render_fps(engine: &Engine, p: &Project, w: u32, h: u32, frames: u64) -> f64 {
+/// Returns (wall fps, CPU milliseconds per frame).
+fn render_fps(engine: &Engine, p: &Project, w: u32, h: u32, frames: u64) -> (f64, f64) {
     engine.render_frames(p, w, h, 30, 0..1, |_, _| {}).unwrap();
-    let t = Instant::now();
+    let (t, c) = (Instant::now(), cpu_seconds());
     let mut sum = 0u64;
     engine
         .render_frames(p, w, h, 30, 0..frames, |_, f| sum = sum.wrapping_add(f[f.len() / 2] as u64))
         .unwrap();
     std::hint::black_box(sum);
-    frames as f64 / t.elapsed().as_secs_f64()
+    (
+        frames as f64 / t.elapsed().as_secs_f64(),
+        (cpu_seconds() - c) * 1000.0 / frames as f64,
+    )
+}
+
+fn row(name: &str, w: u32, h: u32, (fps, cpu_ms): (f64, f64)) {
+    let threads = rayon::current_num_threads() as f64;
+    println!(
+        "| {name} | {w}x{h} | {fps:.1} | {cpu_ms:.1} | {:.0} |",
+        threads * 1000.0 / cpu_ms.max(1e-3)
+    );
 }
 
 fn main() {
@@ -131,8 +154,8 @@ fn main() {
     );
 
     println!();
-    println!("| Scenario | Resolution | Composited fps |");
-    println!("|---|---|---|");
+    println!("| Scenario | Resolution | Wall fps | CPU ms/frame | fps if all cores were free |");
+    println!("|---|---|---|---|---|");
     let cases: Vec<(&str, Project, u32, u32)> = vec![
         ("Single Ken Burns layer", kb.clone(), 1920, 1080),
         ("Single Ken Burns layer", kb.clone(), 1280, 720),
@@ -143,14 +166,16 @@ fn main() {
     ];
     for (name, p, w, h) in &cases {
         let f = if *w >= 3840 { frames / 3 } else { frames };
-        println!("| {name} | {w}x{h} | {:.1} |", render_fps(&engine, p, *w, *h, f));
+        row(name, *w, *h, render_fps(&engine, p, *w, *h, f));
     }
     // Blur is the most expensive filter.
     let mut blur = kb.clone();
     blur.timeline.clips[0].filters = vec![Filter::Blur { radius: 0.01 }];
-    println!(
-        "| Ken Burns + Blur(0.01) | 1920x1080 | {:.1} |",
-        render_fps(&engine, &blur, 1920, 1080, frames / 2)
+    row(
+        "Ken Burns + Blur(0.01)",
+        1920,
+        1080,
+        render_fps(&engine, &blur, 1920, 1080, frames / 2),
     );
 
     // RGBA -> YUV conversion alone.
@@ -162,7 +187,7 @@ fn main() {
             convert(&rgba, 1920, 1080, fmt, &mut out);
         }
         println!(
-            "| RGBA->{fmt} conversion only | 1920x1080 | {:.0} |",
+            "| RGBA->{fmt} conversion only | 1920x1080 | {:.0} | | |",
             100.0 / t.elapsed().as_secs_f64()
         );
     }

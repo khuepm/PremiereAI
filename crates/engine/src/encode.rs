@@ -357,7 +357,8 @@ mod tests {
     fn selection_table() {
         use Platform::*;
         use VideoCodec::*;
-        let cases: &[(&[&str], VideoCodec, bool, Platform, &[&str], Option<&str>)] = &[
+        type Case<'a> = (&'a [&'a str], VideoCodec, bool, Platform, &'a [&'a str], Option<&'a str>);
+        let cases: &[Case] = &[
             // macOS: VideoToolbox without self-test.
             (ALL, H264, true, MacOs, &[], Some("h264_videotoolbox")),
             (ALL, Hevc, true, MacOs, &[], Some("hevc_videotoolbox")),

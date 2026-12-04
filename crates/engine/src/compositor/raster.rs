@@ -95,6 +95,14 @@ fn load(data: &[u8], idx: usize) -> u32 {
     u32::from_le_bytes([data[idx], data[idx + 1], data[idx + 2], data[idx + 3]])
 }
 
+/// Two horizontally adjacent pixels with a single bounds check.
+#[inline(always)]
+fn load2(data: &[u8], idx: usize) -> (u32, u32) {
+    let b: [u8; 8] = data[idx..idx + 8].try_into().expect("8 bytes");
+    let v = u64::from_le_bytes(b);
+    (v as u32, (v >> 32) as u32)
+}
+
 /// Linear interpolation of two packed pixels, `f` in `0..=256`.
 #[inline(always)]
 pub(crate) fn lerp2(a: u32, b: u32, f: u32) -> u32 {
@@ -179,8 +187,10 @@ fn draw_row(row: &mut [u8], y: f64, dw: u32, src: View<'_>, a: &Affine, op: u32)
         let (fx, fy) = (((u >> 8) & 0xff) as u32, ((v >> 8) & 0xff) as u32);
         let px = if ix >= 0 && iy >= 0 && ix < sw - 1 && iy < sh - 1 {
             let i = iy as usize * stride + ix as usize * 4;
-            let top = lerp2(load(data, i), load(data, i + 4), fx);
-            let bot = lerp2(load(data, i + stride), load(data, i + stride + 4), fx);
+            let (p00, p01) = load2(data, i);
+            let (p10, p11) = load2(data, i + stride);
+            let top = lerp2(p00, p01, fx);
+            let bot = lerp2(p10, p11, fx);
             let p = lerp2(top, bot, fy);
             if op == 256 { p } else { scale_px(p, op) }
         } else {
