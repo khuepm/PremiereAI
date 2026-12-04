@@ -5,6 +5,7 @@
 //! rules documented in [`crate::theme`].
 #![allow(dead_code)]
 
+pub mod drag_slider;
 pub mod prompt_bar;
 pub mod text_input;
 
