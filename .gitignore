@@ -6,3 +6,13 @@
 *.log
 /out/
 /.claude/worktrees/
+
+# Generated UniFFI bindings and native build products (see docs/mobile.md)
+/mobile/ios/Generated/
+/mobile/ios/PremiereFFI.xcframework/
+/mobile/ios/.build/
+/mobile/android/generated/
+/mobile/android/app/src/main/jniLibs/
+/mobile/android/.gradle/
+/mobile/android/build/
+/mobile/android/app/build/
