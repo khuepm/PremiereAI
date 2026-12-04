@@ -1,23 +1,7 @@
-# Dependencies
-node_modules/
-
-# Build output
-dist/
-dist-ssr/
-
-# Tauri build output
-src-tauri/target/
-
-# Vite
-*.local
-.vite/
-
-# Editor
+/target/
+**/*.rs.bk
 .DS_Store
 .idea/
 .vscode/
-
-# Logs
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
+*.log
+/out/
