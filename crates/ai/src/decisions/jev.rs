@@ -32,7 +32,9 @@ pub mod wire {
     pub enum Reply {
         Decided(Decision),
         /// The decision is being made; poll `GET /v1/decisions/{id}`.
-        Pending { id: String },
+        Pending {
+            id: String,
+        },
     }
 
     /// Interprets a response body. Accepts the bare `Decision`, a
@@ -59,10 +61,10 @@ pub mod wire {
         }
         let inner = body.get("decision").filter(|d| d.is_object()).unwrap_or(body);
         if inner.get("option_id").is_none() {
-            if http_status == 202 {
-                if let Some(id) = body.get("id").and_then(Value::as_str) {
-                    return Ok(Reply::Pending { id: id.to_string() });
-                }
+            if http_status == 202
+                && let Some(id) = body.get("id").and_then(Value::as_str)
+            {
+                return Ok(Reply::Pending { id: id.to_string() });
             }
             return Err(Error::Invalid("jev: response contains no `option_id`".into()));
         }
@@ -71,11 +73,7 @@ pub mod wire {
             .ok_or_else(|| Error::Invalid("jev: `option_id` is not a string".into()))?
             .to_string();
         let d = Decision {
-            request_id: inner
-                .get("request_id")
-                .and_then(Value::as_str)
-                .unwrap_or(&req.id)
-                .to_string(),
+            request_id: inner.get("request_id").and_then(Value::as_str).unwrap_or(&req.id).to_string(),
             option_id,
             rationale: inner.get("rationale").and_then(Value::as_str).unwrap_or("").to_string(),
             confidence: inner.get("confidence").and_then(Value::as_f64).unwrap_or(0.0).clamp(0.0, 1.0) as f32,
@@ -116,7 +114,10 @@ impl JevDecisionProvider {
     }
 
     fn headers(&self) -> Vec<(&'static str, String)> {
-        let mut h = vec![("Accept", "application/json".to_string()), ("Content-Type", "application/json".to_string())];
+        let mut h = vec![
+            ("Accept", "application/json".to_string()),
+            ("Content-Type", "application/json".to_string()),
+        ];
         if !self.token.is_empty() {
             h.push(("Authorization", format!("Bearer {}", self.token)));
         }
@@ -184,7 +185,11 @@ mod tests {
             id: "req-1".into(),
             topic: "pacing".into(),
             question: "How fast?".into(),
-            options: vec![option("slow", "Slow", ""), option("medium", "Medium", ""), option("fast", "Fast", "")],
+            options: vec![
+                option("slow", "Slow", ""),
+                option("medium", "Medium", ""),
+                option("fast", "Fast", ""),
+            ],
             context: json!({"brief": "a calm trip"}),
         }
     }
@@ -203,10 +208,16 @@ mod tests {
     #[test]
     fn valid_decision_and_request_shape() {
         let srv = MockServer::start(|_, _| {
-            MockResponse::json(200, json!({"request_id":"req-1","option_id":"slow","rationale":"calm","confidence":0.9,"decided_by":"whoever"}))
+            MockResponse::json(
+                200,
+                json!({"request_id":"req-1","option_id":"slow","rationale":"calm","confidence":0.9,"decided_by":"whoever"}),
+            )
         });
         let d = provider(&srv.url).decide(&request()).unwrap();
-        assert_eq!((d.option_id.as_str(), d.decided_by.as_str(), d.rationale.as_str()), ("slow", "jev", "calm"));
+        assert_eq!(
+            (d.option_id.as_str(), d.decided_by.as_str(), d.rationale.as_str()),
+            ("slow", "jev", "calm")
+        );
         let r = &srv.recorded()[0];
         assert_eq!((r.method.as_str(), r.path.as_str()), ("POST", "/v1/decisions"));
         assert_eq!(r.header("authorization"), Some("Bearer tok"));
@@ -252,7 +263,10 @@ mod tests {
             } else if i < 3 {
                 MockResponse::json(200, json!({"id":"job-9","status":"pending"}))
             } else {
-                MockResponse::json(200, json!({"id":"job-9","status":"decided","decision":{"option_id":"medium","confidence":0.6}}))
+                MockResponse::json(
+                    200,
+                    json!({"id":"job-9","status":"decided","decision":{"option_id":"medium","confidence":0.6}}),
+                )
             }
         });
         let d = provider(&srv.url).decide(&request()).unwrap();
@@ -271,6 +285,9 @@ mod tests {
 
     #[test]
     fn requires_endpoint() {
-        assert!(matches!(JevDecisionProvider::new(&JevConfig::default()), Err(Error::NotConfigured(_))));
+        assert!(matches!(
+            JevDecisionProvider::new(&JevConfig::default()),
+            Err(Error::NotConfigured(_))
+        ));
     }
 }

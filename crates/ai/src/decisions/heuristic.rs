@@ -20,18 +20,53 @@ fn has_option(req: &DecisionRequest, id: &str) -> bool {
 }
 
 const FAST_WORDS: &[&str] = &[
-    "fast", "energetic", "energy", "quick", "hype", "upbeat", "dynamic", "action", "party", "tiktok", "reel", "nhanh",
+    "fast",
+    "energetic",
+    "energy",
+    "quick",
+    "hype",
+    "upbeat",
+    "dynamic",
+    "action",
+    "party",
+    "tiktok",
+    "reel",
+    "nhanh",
 ];
-const SLOW_WORDS: &[&str] = &["slow", "calm", "relax", "peaceful", "gentle", "nostalg", "emotional", "wedding", "memory", "memories", "chậm"];
+const SLOW_WORDS: &[&str] = &[
+    "slow",
+    "calm",
+    "relax",
+    "peaceful",
+    "gentle",
+    "nostalg",
+    "emotional",
+    "wedding",
+    "memory",
+    "memories",
+    "chậm",
+];
 const CINEMA_WORDS: &[&str] = &["cinematic", "film", "movie", "trailer", "epic", "dramatic"];
 
 /// Score of an asset as an opening shot (higher = better).
-fn opening_score(asset: &Value) -> i64 {
+pub(crate) fn opening_score(asset: &Value) -> i64 {
     let mut s = 0i64;
     if let Some(tags) = asset.get("tags").and_then(Value::as_array) {
         for t in tags.iter().filter_map(Value::as_str) {
             let t = t.to_ascii_lowercase();
-            if has_any(&t, &["hero", "aerial", "wide", "establishing", "landscape", "sunrise", "sunset", "skyline"]) {
+            if has_any(
+                &t,
+                &[
+                    "hero",
+                    "aerial",
+                    "wide",
+                    "establishing",
+                    "landscape",
+                    "sunrise",
+                    "sunset",
+                    "skyline",
+                ],
+            ) {
                 s += 30;
             }
             if has_any(&t, &["face", "portrait", "close"]) {
@@ -56,7 +91,7 @@ fn opening_score(asset: &Value) -> i64 {
 impl HeuristicDecisionProvider {
     fn choose(&self, req: &DecisionRequest) -> (String, String, f32) {
         let ctx = &req.context;
-        let text = format!("{} {}", brief(ctx), req.question.to_ascii_lowercase());
+        let text = brief(ctx);
         let first = req.options[0].id.clone();
         let pick = |id: &str, why: &str, conf: f32| -> Option<(String, String, f32)> {
             has_option(req, id).then(|| (id.to_string(), why.to_string(), conf))
@@ -170,13 +205,27 @@ mod tests {
     #[test]
     fn rules() {
         let h = HeuristicDecisionProvider;
-        let d = h.decide(&req(topics::PACING, &["slow", "medium", "fast"], json!({"brief":"An energetic party reel"}))).unwrap();
+        let d = h
+            .decide(&req(
+                topics::PACING,
+                &["slow", "medium", "fast"],
+                json!({"brief":"An energetic party reel"}),
+            ))
+            .unwrap();
         assert_eq!((d.option_id.as_str(), d.decided_by.as_str()), ("fast", "heuristic"));
-        let d = h.decide(&req(topics::PACING, &["slow", "medium", "fast"], json!({"brief":"calm memories"}))).unwrap();
+        let d = h
+            .decide(&req(topics::PACING, &["slow", "medium", "fast"], json!({"brief":"calm memories"})))
+            .unwrap();
         assert_eq!(d.option_id, "slow");
         let d = h.decide(&req(topics::PACING, &["slow", "medium", "fast"], json!({}))).unwrap();
         assert_eq!(d.option_id, "medium");
-        let d = h.decide(&req(topics::MUSIC_SYNC, &["cut_on_beat", "free"], json!({"has_music":true,"beat_count":12}))).unwrap();
+        let d = h
+            .decide(&req(
+                topics::MUSIC_SYNC,
+                &["cut_on_beat", "free"],
+                json!({"has_music":true,"beat_count":12}),
+            ))
+            .unwrap();
         assert_eq!(d.option_id, "cut_on_beat");
         let d = h.decide(&req(topics::AI_ASSETS, &["generate_overlay", "none"], json!({}))).unwrap();
         assert_eq!(d.option_id, "none");

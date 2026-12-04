@@ -145,7 +145,9 @@ No scripts, no external references (no href/xlink to URLs, no <image>, no <forei
 
 /// Asks the model for an SVG overlay and returns validated SVG text.
 pub fn generate_svg_overlay(client: &dyn LlmClient, prompt: &str) -> Result<String> {
-    let req = LlmRequest::new(SVG_SYSTEM, format!("Draw: {prompt}")).with_temperature(0.8).with_max_tokens(6000);
+    let req = LlmRequest::new(SVG_SYSTEM, format!("Draw: {prompt}"))
+        .with_temperature(0.8)
+        .with_max_tokens(6000);
     let text = client.complete(&req)?;
     validate_svg(&text)
 }
@@ -157,10 +159,7 @@ pub fn validate_svg(text: &str) -> Result<String> {
     let start = lower
         .find("<svg")
         .ok_or_else(|| Error::Invalid("reply contains no <svg> element".into()))?;
-    let end = lower
-        .rfind("</svg>")
-        .ok_or_else(|| Error::Invalid("SVG is not closed".into()))?
-        + "</svg>".len();
+    let end = lower.rfind("</svg>").ok_or_else(|| Error::Invalid("SVG is not closed".into()))? + "</svg>".len();
     if end <= start {
         return Err(Error::Invalid("malformed SVG".into()));
     }
@@ -187,7 +186,11 @@ pub fn validate_svg(text: &str) -> Result<String> {
     }
     let root_end = l.find('>').unwrap_or(l.len());
     let root = &l[..root_end];
-    if root.contains("background") && !root.contains("background:none") && !root.contains("background: none") && !root.contains("transparent") {
+    if root.contains("background")
+        && !root.contains("background:none")
+        && !root.contains("background: none")
+        && !root.contains("transparent")
+    {
         return Err(Error::Invalid("SVG root declares a background; it must be transparent".into()));
     }
     if !root.contains("xmlns") {
@@ -221,11 +224,14 @@ mod tests {
             openai_api_key: "sk-img".into(),
             ..Default::default()
         };
-        TransparentImageGenerator::new(&cfg).unwrap().with_base_url(&srv.url).with_http_options(HttpOptions {
-            timeout: Duration::from_secs(5),
-            max_retries: 0,
-            backoff: Duration::from_millis(1),
-        })
+        TransparentImageGenerator::new(&cfg)
+            .unwrap()
+            .with_base_url(&srv.url)
+            .with_http_options(HttpOptions {
+                timeout: Duration::from_secs(5),
+                max_retries: 0,
+                backoff: Duration::from_millis(1),
+            })
     }
 
     fn reply(bytes: &[u8]) -> MockResponse {
@@ -297,7 +303,11 @@ mod tests {
 
     #[test]
     fn svg_overlay_via_client() {
-        let svg = generate_svg_overlay(&Fixed("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"></svg>"), "star").unwrap();
+        let svg = generate_svg_overlay(
+            &Fixed("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"></svg>"),
+            "star",
+        )
+        .unwrap();
         assert!(svg.contains("viewBox"));
     }
 }

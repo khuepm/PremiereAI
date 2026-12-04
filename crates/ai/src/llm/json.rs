@@ -7,10 +7,10 @@ use serde_json::Value;
 /// that parses (skipping leading/trailing prose).
 pub fn extract_json(text: &str) -> Result<Value, String> {
     let trimmed = text.trim();
-    if let Ok(v) = serde_json::from_str::<Value>(trimmed) {
-        if v.is_object() || v.is_array() {
-            return Ok(v);
-        }
+    if let Ok(v) = serde_json::from_str::<Value>(trimmed)
+        && (v.is_object() || v.is_array())
+    {
+        return Ok(v);
     }
     // Fenced blocks.
     let mut rest = trimmed;
@@ -34,12 +34,11 @@ fn scan_balanced(text: &str) -> Option<Value> {
     let bytes = text.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'{' || bytes[i] == b'[' {
-            if let Some(end) = balanced_end(bytes, i) {
-                if let Ok(v) = serde_json::from_str::<Value>(&text[i..=end]) {
-                    return Some(v);
-                }
-            }
+        if (bytes[i] == b'{' || bytes[i] == b'[')
+            && let Some(end) = balanced_end(bytes, i)
+            && let Ok(v) = serde_json::from_str::<Value>(&text[i..=end])
+        {
+            return Some(v);
         }
         i += 1;
     }
@@ -104,7 +103,10 @@ mod tests {
     fn extracts_from_noise() {
         assert_eq!(extract_json(r#"{"a":1}"#).unwrap()["a"], 1);
         assert_eq!(extract_json("Sure!\n```json\n{\"a\": 2}\n```\nDone").unwrap()["a"], 2);
-        assert_eq!(extract_json("Here you go: {\"a\": \"}{\", \"b\": {\"c\": 3}} hope it helps {").unwrap()["b"]["c"], 3);
+        assert_eq!(
+            extract_json("Here you go: {\"a\": \"}{\", \"b\": {\"c\": 3}} hope it helps {").unwrap()["b"]["c"],
+            3
+        );
         assert!(extract_json("no json here").is_err());
         assert!(extract_json("{\"a\": ").is_err());
     }

@@ -20,11 +20,11 @@ pub mod motion;
 #[cfg(test)]
 pub(crate) mod testutil;
 
-pub use commands::{EditOp, apply_ops, interpret_command};
+pub use commands::{EditOp, apply_ops, interpret_command, pending_actions};
 pub use decisions::{
     FallbackDecisionProvider, HeuristicDecisionProvider, JevDecisionProvider, LlmDecisionProvider, decision_provider_from_config,
 };
-pub use director::{DraftOptions, DraftOutcome, Director, EditPlan};
+pub use director::{Director, DraftOptions, DraftOutcome, EditPlan, MOTION_PRESETS, motion_preset};
 pub use images::{ImageSize, generate_svg_overlay, generate_transparent_image};
 pub use llm::{
     AnthropicClient, ImageInput, LlmClient, LlmRequest, OpenAiClient, client_from_config, complete_json, optional_client_from_config,

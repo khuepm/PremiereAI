@@ -134,7 +134,9 @@ mod tests {
     #[test]
     fn request_shape_and_happy_path() {
         let srv = MockServer::start(|_, _| reply("{\"ok\":true}"));
-        let c = OpenAiClient::new("sk-secret", "gpt-4o").with_base_url(&srv.url).with_http_options(fast());
+        let c = OpenAiClient::new("sk-secret", "gpt-4o")
+            .with_base_url(&srv.url)
+            .with_http_options(fast());
         let schema = json!({"type":"object","required":["ok"]});
         let req = LlmRequest::new("sys", "hello")
             .with_image(ImageInput {

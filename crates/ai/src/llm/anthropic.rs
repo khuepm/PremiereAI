@@ -172,7 +172,13 @@ mod tests {
 
     #[test]
     fn malformed_json_is_repaired_with_one_retry() {
-        let srv = MockServer::start(|_, i| if i == 0 { reply("Sorry, here: {\"ok\": ") } else { reply("```json\n{\"ok\": 1}\n```") });
+        let srv = MockServer::start(|_, i| {
+            if i == 0 {
+                reply("Sorry, here: {\"ok\": ")
+            } else {
+                reply("```json\n{\"ok\": 1}\n```")
+            }
+        });
         let c = AnthropicClient::new("k", "m").with_base_url(&srv.url).with_http_options(fast());
         let req = LlmRequest::new("", "q").with_schema(json!({"type":"object","required":["ok"]}));
         assert_eq!(c.complete(&req).unwrap(), "{\"ok\":1}");
@@ -201,7 +207,13 @@ mod tests {
 
     #[test]
     fn rate_limit_is_retried() {
-        let srv = MockServer::start(|_, i| if i < 2 { MockResponse::text(429, "slow down") } else { reply("fine") });
+        let srv = MockServer::start(|_, i| {
+            if i < 2 {
+                MockResponse::text(429, "slow down")
+            } else {
+                reply("fine")
+            }
+        });
         let c = AnthropicClient::new("k", "m").with_base_url(&srv.url).with_http_options(fast());
         assert_eq!(c.complete(&LlmRequest::new("", "q")).unwrap(), "fine");
         assert_eq!(srv.recorded().len(), 3);

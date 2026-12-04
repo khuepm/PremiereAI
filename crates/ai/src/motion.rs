@@ -196,10 +196,7 @@ pub fn sanitize_motion(spec: MotionSpec) -> MotionSpec {
             (required_scale(tf.translate_x, tf.translate_y, tf.rotation) * 1.003).min(3.0)
         })
         .collect();
-    let violated = times
-        .iter()
-        .zip(&needed)
-        .any(|(&t, &need)| m.scale.sample(t, 1.0) + 1e-4 < need);
+    let violated = times.iter().zip(&needed).any(|(&t, &need)| m.scale.sample(t, 1.0) + 1e-4 < need);
     if !violated {
         return m;
     }

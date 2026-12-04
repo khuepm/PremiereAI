@@ -72,11 +72,7 @@ impl MockServer {
                 let rec = Recorded {
                     method: rq.method().to_string(),
                     path: rq.url().to_string(),
-                    headers: rq
-                        .headers()
-                        .iter()
-                        .map(|h| (h.field.to_string(), h.value.to_string()))
-                        .collect(),
+                    headers: rq.headers().iter().map(|h| (h.field.to_string(), h.value.to_string())).collect(),
                     body,
                 };
                 let idx = {
@@ -104,6 +100,36 @@ impl MockServer {
 
     pub fn recorded(&self) -> Vec<Recorded> {
         self.requests.lock().unwrap().clone()
+    }
+}
+
+/// An [`LlmClient`](crate::llm::LlmClient) that returns scripted replies in order
+/// (the last one repeats) and records every request.
+pub struct ScriptedLlm {
+    replies: Mutex<Vec<String>>,
+    pub requests: Mutex<Vec<crate::llm::LlmRequest>>,
+}
+
+impl ScriptedLlm {
+    pub fn new(replies: &[&str]) -> Self {
+        Self {
+            replies: Mutex::new(replies.iter().map(|s| s.to_string()).collect()),
+            requests: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl crate::llm::LlmClient for ScriptedLlm {
+    fn complete(&self, req: &crate::llm::LlmRequest) -> premiere_core::Result<String> {
+        self.requests.lock().unwrap().push(req.clone());
+        let mut r = self.replies.lock().unwrap();
+        if r.len() > 1 {
+            Ok(r.remove(0))
+        } else {
+            r.first()
+                .cloned()
+                .ok_or_else(|| premiere_core::Error::Network("no scripted reply".into()))
+        }
     }
 }
 

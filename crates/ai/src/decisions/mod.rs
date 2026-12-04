@@ -3,6 +3,7 @@
 
 mod fallback;
 mod heuristic;
+pub(crate) use heuristic::opening_score;
 mod jev;
 mod llm_provider;
 
