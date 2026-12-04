@@ -20,6 +20,9 @@ use std::sync::Arc;
 /// Long-lived backend handles, stored as a GPUI global.
 pub struct Services {
     pub sources: Arc<SourceRegistry>,
+    pub engine: premiere_engine::Engine,
+    preview_busy: bool,
+    preview_queued: Option<PreviewRequest>,
     draft_cancel: Option<CancelToken>,
     export_cancel: Option<CancelToken>,
     source_cancel: Option<CancelToken>,
@@ -40,6 +43,9 @@ pub fn init(config: &AppConfig, cx: &mut App) {
     });
     cx.set_global(Services {
         sources: Arc::new(SourceRegistry::new(config, Some(persist))),
+        engine: premiere_engine::Engine::new(),
+        preview_busy: false,
+        preview_queued: None,
         draft_cancel: None,
         export_cancel: None,
         source_cancel: None,
@@ -578,6 +584,149 @@ pub fn generate_overlay(state: &Entity<AppState>, clip_id: String, prompt: Strin
             })
         },
     );
+}
+
+// ---------------------------------------------------------------- render
+
+/// A rendered preview frame (RGBA8).
+pub struct PreviewFrame {
+    pub rgba: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    pub time_ms: u64,
+}
+
+struct PreviewRequest {
+    project: Project,
+    time_ms: u64,
+    width: u32,
+    height: u32,
+    on_frame: Box<dyn FnOnce(PreviewFrame, &mut App)>,
+}
+
+/// Renders one preview frame of `project` off the UI thread. Requests are
+/// coalesced: while a frame is rendering only the latest request is kept.
+pub fn request_preview(
+    project: Project,
+    time_ms: u64,
+    width: u32,
+    height: u32,
+    on_frame: impl FnOnce(PreviewFrame, &mut App) + 'static,
+    cx: &mut App,
+) {
+    let request = PreviewRequest {
+        project,
+        time_ms,
+        width,
+        height,
+        on_frame: Box::new(on_frame),
+    };
+    let services = cx.global_mut::<Services>();
+    if services.preview_busy {
+        services.preview_queued = Some(request);
+        return;
+    }
+    services.preview_busy = true;
+    run_preview(request, cx);
+}
+
+fn run_preview(request: PreviewRequest, cx: &mut App) {
+    let engine = cx.global::<Services>().engine.clone();
+    let PreviewRequest {
+        project,
+        time_ms,
+        width,
+        height,
+        on_frame,
+    } = request;
+    run_job(
+        cx,
+        move |_| engine.render_frame(&project, time_ms, width, height),
+        |_, _| {},
+        move |result, cx| {
+            match result {
+                Ok(image) => {
+                    let (width, height) = image.dimensions();
+                    on_frame(
+                        PreviewFrame {
+                            rgba: image.into_raw(),
+                            width,
+                            height,
+                            time_ms,
+                        },
+                        cx,
+                    );
+                }
+                Err(err) => log::warn!("preview render failed: {err}"),
+            }
+            let services = cx.global_mut::<Services>();
+            match services.preview_queued.take() {
+                Some(next) => run_preview(next, cx),
+                None => services.preview_busy = false,
+            }
+        },
+    );
+}
+
+/// Exports the project to `output` with the settings in `state.export`.
+pub fn start_export(state: &Entity<AppState>, output: PathBuf, cx: &mut App) {
+    if let Some(previous) = cx.global_mut::<Services>().export_cancel.take() {
+        previous.cancel();
+    }
+    let cancel = CancelToken::new();
+    cx.global_mut::<Services>().export_cancel = Some(cancel.clone());
+    let engine = cx.global::<Services>().engine.clone();
+    let (project, settings) = state.update(cx, |s, cx| {
+        s.export_job = Some(Job::new("Export"));
+        s.last_export = None;
+        cx.notify();
+        (s.project.clone(), s.export.clone())
+    });
+    let (state_p, state_d) = (state.clone(), state.clone());
+    let out = output.clone();
+    run_job(
+        cx,
+        move |progress| engine.export(&project, &settings, &out, progress, cancel),
+        move |update, cx| {
+            state_p.update(cx, |s, cx| {
+                if let Some(job) = s.export_job.as_mut() {
+                    job.apply(update);
+                }
+                cx.notify();
+            })
+        },
+        move |result, cx| {
+            state_d.update(cx, |s, cx| {
+                let job = s.export_job.get_or_insert_with(|| Job::new("Export"));
+                match result {
+                    Ok(report) => {
+                        job.fraction = 1.0;
+                        job.stage = "done".into();
+                        job.log.push(format!(
+                            "Exported {}x{} in {:.1}s ({:.0} fps, {}, {:.1} MB)",
+                            report.width,
+                            report.height,
+                            report.elapsed.as_secs_f64(),
+                            report.render_fps,
+                            report.encoder,
+                            report.output_bytes as f64 / 1_048_576.0
+                        ));
+                        s.last_export = Some(output);
+                    }
+                    Err(premiere_core::Error::Cancelled) => job.error = Some("Cancelled".into()),
+                    Err(err) => job.error = Some(err.to_string()),
+                }
+                job.finished = true;
+                cx.notify();
+            })
+        },
+    );
+}
+
+pub fn cancel_export(cx: &mut App) {
+    if let Some(cancel) = cx.global_mut::<Services>().export_cancel.take() {
+        cancel.cancel();
+    }
 }
 
 // -------------------------------------------------------------- project
