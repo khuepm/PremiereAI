@@ -25,6 +25,19 @@ fn main() {
             if let Some(screen) = std::env::var("PREMIEREAI_SCREEN").ok().and_then(|s| Screen::from_name(&s)) {
                 state.screen = screen;
             }
+            // `premiereai path/to/project.premiere` opens a project.
+            if let Some(path) = std::env::args().nth(1).map(std::path::PathBuf::from) {
+                match premiere_core::Project::load(&path) {
+                    Ok(project) => {
+                        state.project = project;
+                        state.project_path = Some(path);
+                        if std::env::var_os("PREMIEREAI_SCREEN").is_none() {
+                            state.screen = Screen::Editor;
+                        }
+                    }
+                    Err(err) => eprintln!("could not open {}: {err}", path.display()),
+                }
+            }
             state
         });
         let config = state.read(cx).config.clone();

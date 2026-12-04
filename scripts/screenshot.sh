@@ -8,7 +8,7 @@
 # Screens: ingest | processing | editor | assets | export | settings
 # The mockup PNGs are 1280px-wide layouts exported at 1.25x, so the default
 # 1280x1024 window is the like-for-like comparison (PNG widths differ by 1.25x).
-# Env: SIZE=1280x1024  WAIT=8 (seconds before capture); other env vars
+# Env: SIZE=1280x1024  WAIT=8 (seconds before capture)  PROJECT=file.premiere; other env vars
 # (e.g. PREMIEREAI_DEMO=1) are passed through to the app.
 set -euo pipefail
 SCREEN="${1:-ingest}"
@@ -18,9 +18,9 @@ WAIT="${WAIT:-8}"
 mkdir -p "$(dirname "$OUT")"
 cargo build -p premiere-app
 BIN="$(cargo metadata --format-version 1 --no-deps | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')/debug/premiereai"
-export PREMIEREAI_SCREEN="$SCREEN" PREMIEREAI_WINDOW="$SIZE" BIN OUT WAIT
+export PREMIEREAI_SCREEN="$SCREEN" PREMIEREAI_WINDOW="$SIZE" BIN OUT WAIT PROJECT="${PROJECT:-}"
 xvfb-run -a -s "-screen 0 ${SIZE}x24" bash -c '
-  "$BIN" &
+  "$BIN" ${PROJECT:+"$PROJECT"} &
   PID=$!
   sleep "$WAIT"
   # A pointer move forces a fresh frame to be presented before capturing.

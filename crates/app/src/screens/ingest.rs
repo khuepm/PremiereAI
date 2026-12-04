@@ -709,7 +709,7 @@ mod tests {
         for name in ["a.mp4", "b.png", "c.wav", "notes.txt"] {
             std::fs::write(dir.join(name), b"x").unwrap();
         }
-        let (all, skipped) = collect_media(&[dir.clone()], None);
+        let (all, skipped) = collect_media(std::slice::from_ref(&dir), None);
         assert_eq!(all.len(), 3);
         assert_eq!(skipped, 1);
         let (music, skipped) = collect_media(&[dir.join("a.mp4"), dir.join("c.wav")], Some(MediaKind::Audio));

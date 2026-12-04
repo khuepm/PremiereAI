@@ -596,12 +596,14 @@ pub struct PreviewFrame {
     pub time_ms: u64,
 }
 
+type PreviewCallback = Box<dyn FnOnce(PreviewFrame, &mut App)>;
+
 struct PreviewRequest {
     project: Project,
     time_ms: u64,
     width: u32,
     height: u32,
-    on_frame: Box<dyn FnOnce(PreviewFrame, &mut App)>,
+    on_frame: PreviewCallback,
 }
 
 /// Renders one preview frame of `project` off the UI thread. Requests are

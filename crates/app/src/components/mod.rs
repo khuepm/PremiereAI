@@ -5,8 +5,8 @@
 //! rules documented in [`crate::theme`].
 #![allow(dead_code)]
 
-pub mod media_thumb;
 pub mod drag_slider;
+pub mod media_thumb;
 pub mod prompt_bar;
 pub mod slider;
 pub mod text_input;

@@ -5,7 +5,7 @@ use super::editor::{fit, still_path};
 use super::timeline as tl;
 use crate::components::drag_slider::{SharedBounds, drag_slider, fraction_at};
 use crate::components::{icon, icon_filled};
-use crate::state::{AppState, Job, Screen};
+use crate::state::{AppState, Screen};
 use crate::theme;
 use gpui::{
     AnyElement, Context, Div, Entity, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, ObjectFit, SharedString, Window, div, img,
@@ -191,15 +191,8 @@ impl ExportScreen {
     /// `self.cancel`, then setting `finished` / `error` and
     /// `state.last_export = Some(path)`.
     pub fn start_export(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        let token = CancelToken::new();
-        self.cancel = Some(token);
-        self.state.update(cx, |s, cx| {
-            let mut job = Job::new("Export");
-            job.stage = "queued".into();
-            job.log.push(format!("Exporting to {}", path.display()));
-            s.export_job = Some(job);
-            cx.notify();
-        });
+        self.cancel = None;
+        crate::services::start_export(&self.state, path, cx);
     }
 
     /// Requests cancellation of the running export and marks the job cancelled.
@@ -207,6 +200,7 @@ impl ExportScreen {
         if let Some(token) = self.cancel.take() {
             token.cancel();
         }
+        crate::services::cancel_export(cx);
         self.state.update(cx, |s, cx| {
             if let Some(job) = s.export_job.as_mut().filter(|j| !j.finished) {
                 job.finished = true;

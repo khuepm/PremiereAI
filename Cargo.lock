@@ -4130,6 +4130,7 @@ dependencies = [
  "premiere-engine",
  "premiere-media-sources",
  "rust-embed",
+ "serde_json",
  "unicode-segmentation",
 ]
 

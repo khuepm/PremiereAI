@@ -53,6 +53,8 @@ pub struct EditorScreen {
     prompt: Entity<PromptBar>,
     /// Latest frame pushed by the engine (see [`Self::set_preview_frame`]).
     preview: Option<Arc<RenderImage>>,
+    /// (playhead, fingerprint of what is being rendered) of the last requested engine frame.
+    preview_key: Option<(u64, u64)>,
     pub(super) activity: Vec<AiActivity>,
     pub(super) history: History,
     play_task: Option<Task<()>>,
@@ -63,7 +65,12 @@ pub struct EditorScreen {
 
 impl EditorScreen {
     pub fn new(state: Entity<AppState>, _window: &mut Window, cx: &mut Context<Self>) -> Self {
-        cx.observe(&state, |_, _, cx| cx.notify()).detach();
+        cx.observe(&state, |this: &mut Self, _, cx| {
+            this.sync_activity(cx);
+            this.refresh_preview(cx);
+            cx.notify();
+        })
+        .detach();
         state.update(cx, |s, _| super::editor_demo::apply_from_env(s));
         let prompt = cx.new(|cx| {
             PromptBar::new(
@@ -79,6 +86,7 @@ impl EditorScreen {
             focus: cx.focus_handle(),
             prompt,
             preview: None,
+            preview_key: None,
             activity: Vec::new(),
             history: History::default(),
             play_task: None,
@@ -123,19 +131,69 @@ impl EditorScreen {
         }
     }
 
-    /// INTEGRATION POINT: called when the user submits the AI Prompt Bar.
-    /// For now the prompt is only recorded in the "AI activity" list; the
-    /// coordinator replaces this with a call into the AI director
-    /// (`premiere-ai`) that edits `state.project.timeline`.
+    /// Called when the user submits the AI Prompt Bar: the instruction is
+    /// interpreted by the AI (`premiere-ai`) and applied to the timeline.
     pub fn on_prompt(&mut self, text: String, cx: &mut Context<Self>) {
         self.activity.insert(
             0,
             AiActivity {
-                prompt: text,
-                status: "Queued for the AI director".into(),
+                prompt: text.clone(),
+                status: "Working…".into(),
             },
         );
+        let before = self.state.read(cx).project.timeline.clone();
+        self.history.record(before);
+        crate::services::run_prompt(&self.state, text, cx);
         cx.notify();
+    }
+
+    /// Mirrors the AI's replies (logged in `state.activity`) onto the newest entry.
+    fn sync_activity(&mut self, cx: &mut Context<Self>) {
+        let Some(entry) = self.activity.first_mut() else { return };
+        let log = &self.state.read(cx).activity;
+        let Some(start) = log.iter().rposition(|l| l.starts_with("You: ")) else {
+            return;
+        };
+        let replies: Vec<&str> = log[start + 1..].iter().filter_map(|l| l.strip_prefix("AI: ")).collect();
+        if !replies.is_empty() {
+            entry.status = replies.join(" · ");
+        }
+    }
+
+    /// Asks the engine for the frame under the playhead whenever the
+    /// playhead or the edit changed. Falls back to still images without clips.
+    fn refresh_preview(&mut self, cx: &mut Context<Self>) {
+        use std::hash::{Hash, Hasher};
+        let state = self.state.read(cx);
+        if state.project.timeline.clips.is_empty() {
+            if self.preview_key.take().is_some() {
+                self.clear_preview_frame(cx);
+            }
+            return;
+        }
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        serde_json::to_string(&state.project.timeline).unwrap_or_default().hash(&mut hasher);
+        state.project.settings.aspect.hash(&mut hasher);
+        state.project.assets.len().hash(&mut hasher);
+        let key = (state.playhead_ms, hasher.finish());
+        if self.preview_key == Some(key) {
+            return;
+        }
+        self.preview_key = Some(key);
+        let scale = state.config.render.preview_scale.clamp(0.2, 1.0);
+        let (width, height) = state.project.settings.aspect.dimensions(((1080.0 * scale) as u32).max(240) & !1);
+        let project = state.project.clone();
+        let this = cx.entity().downgrade();
+        crate::services::request_preview(
+            project,
+            key.0,
+            width,
+            height,
+            move |frame, cx| {
+                let _ = this.update(cx, |this, cx| this.set_preview_frame(frame.rgba, frame.width, frame.height, cx));
+            },
+            cx,
+        );
     }
 
     /// Read-only view of the AI activity list (newest first).
