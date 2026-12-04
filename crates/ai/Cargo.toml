@@ -3,5 +3,17 @@ name = "premiere-ai"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+description = "PremiereAI AI layer: LLM clients, motion generation, Jev decisions, AI director"
 
 [dependencies]
+premiere-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
+base64.workspace = true
+image.workspace = true
+log.workspace = true
+
+[dev-dependencies]
+tiny_http.workspace = true
+tempfile.workspace = true

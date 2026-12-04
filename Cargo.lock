@@ -3899,6 +3899,17 @@ dependencies = [
 [[package]]
 name = "premiere-ai"
 version = "0.1.0"
+dependencies = [
+ "base64",
+ "image",
+ "log",
+ "premiere-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tiny_http",
+ "ureq",
+]
 
 [[package]]
 name = "premiere-app"
