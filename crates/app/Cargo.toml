@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 premiere-core.workspace = true
 gpui.workspace = true
+image.workspace = true
 anyhow.workspace = true
 log.workspace = true
 rust-embed = "8"

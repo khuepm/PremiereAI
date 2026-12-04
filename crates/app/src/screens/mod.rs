@@ -6,10 +6,14 @@
 
 pub mod assets;
 pub mod editor;
+mod editor_demo;
+mod editor_inspector;
+mod editor_timeline;
 pub mod export;
 pub mod ingest;
 pub mod processing;
 pub mod settings;
+pub mod timeline;
 
 use crate::components::{headline, label};
 use crate::theme;
