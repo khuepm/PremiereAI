@@ -2,7 +2,9 @@
 
 mod assets;
 mod components;
+mod media;
 mod screens;
+mod services;
 mod shell;
 mod state;
 mod theme;
@@ -25,6 +27,8 @@ fn main() {
             }
             state
         });
+        let config = state.read(cx).config.clone();
+        services::init(&config, cx);
 
         // `PREMIEREAI_WINDOW=1280x1024` overrides the initial window size.
         let (w, h) = std::env::var("PREMIEREAI_WINDOW")

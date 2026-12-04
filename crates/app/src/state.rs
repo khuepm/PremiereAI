@@ -91,6 +91,12 @@ pub struct AppState {
     pub selected_clip: Option<String>,
     /// Timeline zoom: pixels per second.
     pub timeline_zoom: f32,
+    /// Latest status line from background services (imports, connections ...).
+    pub notice: Option<String>,
+    /// Log of AI prompt-bar activity, newest last.
+    pub activity: Vec<String>,
+    /// Pairing URL of the phone upload server while it is running.
+    pub phone_pairing_url: Option<String>,
 }
 
 impl AppState {
@@ -110,6 +116,9 @@ impl AppState {
             playing: false,
             selected_clip: None,
             timeline_zoom: 60.0,
+            notice: None,
+            activity: Vec::new(),
+            phone_pairing_url: None,
         }
     }
 

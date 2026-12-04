@@ -4093,9 +4093,12 @@ name = "premiere-app"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "futures",
  "gpui",
  "log",
+ "premiere-ai",
  "premiere-core",
+ "premiere-media-sources",
  "rust-embed",
  "unicode-segmentation",
 ]

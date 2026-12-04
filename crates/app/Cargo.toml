@@ -11,6 +11,9 @@ path = "src/main.rs"
 
 [dependencies]
 premiere-core.workspace = true
+premiere-media-sources.workspace = true
+premiere-ai.workspace = true
+futures = "0.3"
 gpui.workspace = true
 anyhow.workspace = true
 log.workspace = true
