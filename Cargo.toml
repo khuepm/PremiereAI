@@ -27,6 +27,7 @@ ureq = { version = "2", features = ["json"] }
 base64 = "0.22"
 tempfile = "3"
 gpui = "0.2.2"
+uniffi = "0.33"
 
 [profile.dev]
 opt-level = 1
