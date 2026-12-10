@@ -13,11 +13,15 @@ use crate::decode::{VideoReader, load_image};
 use crate::plan::{Canvas, FramePlan, LayerPlan};
 use crate::probe::{MediaInfo, probe};
 use crate::resize::resize_rgba;
+use image::RgbaImage;
 use premiere_core::{MediaAsset, MediaKind, Project, Result};
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
+
+/// Byte budget of frames decoded by a [`VideoFrameSource`].
+const EXTERNAL_FRAME_BUDGET: usize = 192 * 1024 * 1024;
 
 /// A small least-recently-used map with a byte budget.
 #[derive(Debug)]
@@ -112,10 +116,29 @@ pub fn prescale_size(sw: u32, sh: u32, dw: u32, dh: u32, max_scale: f32) -> (u32
     (((sw as f64 * c).round() as u32).max(1), ((sh as f64 * c).round() as u32).max(1))
 }
 
+/// Decodes video frames without FFmpeg, e.g. with AVFoundation on iOS or
+/// `MediaMetadataRetriever` on Android (see `premiere-ffi`). When one is set
+/// on a [`SourceStore`] it replaces the FFmpeg [`VideoReader`] for every
+/// video source.
+pub trait VideoFrameSource: Send + Sync {
+    /// The frame of the video at `path` shown at `source_ms` (time inside the
+    /// file), as straight RGBA, ideally `width`x`height` (any other size is
+    /// resized to it). `Ok(None)` when the file has no frame there.
+    fn frame(&self, path: &Path, source_ms: u64, width: u32, height: u32) -> Result<Option<RgbaImage>>;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct ExternalFrameKey {
+    video: VideoKey,
+    index: u64,
+}
+
 /// Thread-safe cache of everything sources need. Shared by preview and export.
 pub struct SourceStore {
     images: Mutex<Lru<ImageKey, Arc<SourceImage>>>,
     videos: Mutex<Vec<VideoSlot>>,
+    video_source: RwLock<Option<Arc<dyn VideoFrameSource>>>,
+    external_frames: Mutex<Lru<ExternalFrameKey, Arc<SourceImage>>>,
     infos: Mutex<HashMap<PathBuf, Option<MediaInfo>>>,
     failed: Mutex<HashSet<PathBuf>>,
     max_videos: usize,
@@ -143,15 +166,31 @@ impl SourceStore {
         Self {
             images: Mutex::new(Lru::new(budget_bytes)),
             videos: Mutex::new(Vec::new()),
+            video_source: RwLock::new(None),
+            external_frames: Mutex::new(Lru::new(EXTERNAL_FRAME_BUDGET)),
             infos: Mutex::new(HashMap::new()),
             failed: Mutex::new(HashSet::new()),
             max_videos: 6,
         }
     }
 
+    /// Decodes video through `source` instead of FFmpeg (`None` restores
+    /// FFmpeg). Clears cached video frames and remembered failures.
+    pub fn set_video_source(&self, source: Option<Arc<dyn VideoFrameSource>>) {
+        *self.video_source.write().unwrap() = source;
+        self.videos.lock().unwrap().clear();
+        self.external_frames.lock().unwrap().clear();
+        self.failed.lock().unwrap().clear();
+    }
+
+    pub fn has_video_source(&self) -> bool {
+        self.video_source.read().unwrap().is_some()
+    }
+
     pub fn clear(&self) {
         self.images.lock().unwrap().clear();
         self.videos.lock().unwrap().clear();
+        self.external_frames.lock().unwrap().clear();
         self.infos.lock().unwrap().clear();
         self.failed.lock().unwrap().clear();
     }
@@ -231,6 +270,10 @@ impl SourceStore {
             fps_milli: (fps * 1000.0).round() as u64,
         };
         let want = (source_ms.max(0.0) * fps / 1000.0 + 1e-6).floor() as u64;
+        let external = self.video_source.read().unwrap().clone();
+        if let Some(source) = external {
+            return self.external_frame(source.as_ref(), &asset.path, key, want, fps);
+        }
         let mut slots = self.videos.lock().unwrap();
         let pos = match slots.iter().position(|s| s.key == key) {
             Some(p) => p,
@@ -260,6 +303,36 @@ impl SourceStore {
         };
         slots.push(slot);
         result
+    }
+
+    /// Frame `index` (on the `fps` grid) of a video through a [`VideoFrameSource`].
+    fn external_frame(
+        &self,
+        source: &dyn VideoFrameSource,
+        path: &Path,
+        video: VideoKey,
+        index: u64,
+        fps: f64,
+    ) -> Result<Option<Arc<SourceImage>>> {
+        let (tw, th) = video.size;
+        let key = ExternalFrameKey { video, index };
+        if let Some(img) = self.external_frames.lock().unwrap().get(&key) {
+            return Ok(Some(img));
+        }
+        let time_ms = (index as f64 * 1000.0 / fps).round() as u64;
+        // Decode outside every lock: the source may be slow (platform decoder).
+        let Some(frame) = source.frame(path, time_ms, tw, th)? else {
+            return Ok(None);
+        };
+        let (fw, fh) = frame.dimensions();
+        let data = if (fw, fh) == (tw, th) {
+            frame.into_raw()
+        } else {
+            resize_rgba(frame.as_raw(), fw, fh, tw, th, false)
+        };
+        let img = Arc::new(SourceImage::from_straight(tw, th, data));
+        self.external_frames.lock().unwrap().insert(key, img.clone(), img.bytes());
+        Ok(Some(img))
     }
 
     fn resolve_layer(&self, project: &Project, layer: &mut LayerPlan, canvas: &Canvas, fps: f64) -> Result<()> {
@@ -312,6 +385,49 @@ mod tests {
         l.insert("huge", 4, 1000);
         assert_eq!(l.len(), 1);
         assert_eq!(l.get(&"huge"), Some(4));
+    }
+
+    struct Solid(Mutex<Vec<u64>>);
+    impl VideoFrameSource for Solid {
+        fn frame(&self, _path: &Path, source_ms: u64, width: u32, height: u32) -> Result<Option<RgbaImage>> {
+            self.0.lock().unwrap().push(source_ms);
+            if source_ms > 10_000 {
+                return Ok(None);
+            }
+            // Deliberately the wrong size: the store must resize.
+            Ok(Some(RgbaImage::from_pixel(
+                width / 2 + 1,
+                height / 2 + 1,
+                image::Rgba([0, 200, 0, 255]),
+            )))
+        }
+    }
+
+    #[test]
+    fn external_video_source_replaces_ffmpeg() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("clip.mp4");
+        std::fs::write(&p, b"not really a video").unwrap();
+        let mut asset = MediaAsset::from_path(&p).unwrap();
+        asset.width = Some(640);
+        asset.height = Some(360);
+        let store = SourceStore::default();
+        let source = Arc::new(Solid(Mutex::new(vec![])));
+        store.set_video_source(Some(source.clone()));
+        assert!(store.has_video_source());
+        let canvas = Canvas {
+            width: 320,
+            height: 180,
+            background: [0; 3],
+        };
+        let a = store.video_frame(&asset, 1000.0, &canvas, 1.0, 30.0).unwrap().unwrap();
+        assert_eq!((a.width, a.height), (320, 180));
+        assert!(a.opaque);
+        // Same frame index: served from the cache.
+        let b = store.video_frame(&asset, 1010.0, &canvas, 1.0, 30.0).unwrap().unwrap();
+        assert!(Arc::ptr_eq(&a, &b));
+        assert_eq!(*source.0.lock().unwrap(), vec![1000]);
+        assert!(store.video_frame(&asset, 20_000.0, &canvas, 1.0, 30.0).unwrap().is_none());
     }
 
     #[test]

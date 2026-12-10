@@ -159,6 +159,16 @@ fn export_and_check(aspect: AspectRatio, hardware: bool) -> PathBuf {
     let updates = updates.lock().unwrap();
     assert!(updates.iter().any(|p| p.stage == "render"));
     assert_eq!(updates.last().unwrap().fraction, 1.0);
+    // A software encode after a hardware request always says why.
+    if hardware && !report.hardware {
+        assert!(!report.encoder_notes.is_empty(), "{report:?}");
+    }
+    if !hardware {
+        assert!(report.encoder_notes.is_empty(), "{report:?}");
+    }
+    let s = &report.stats;
+    assert!(s.render_ms > 0.0 && s.finalize_ms > 0.0, "{s:?}");
+    assert_eq!(s.bytes_piped, 153 * (w as u64 * h as u64 * 3 / 2), "4:2:0 input for H.264: {s:?}");
     eprintln!("{report:?}");
     out
 }
@@ -237,4 +247,72 @@ fn probes_waveform_and_beats_of_generated_audio() {
     // Audio thumbnail = waveform strip.
     let asset = MediaAsset::from_path(&wav).unwrap();
     assert_eq!(premiere_engine::thumbnail(&asset, 120).unwrap().dimensions(), (120, 40));
+}
+
+/// Every pixel format the engine pipes decodes back to the source colours
+/// in FFmpeg (checks byte order and the BT.709 limited-range tags).
+#[test]
+fn piped_pixel_formats_round_trip_through_ffmpeg() {
+    use premiere_engine::color::{PixelFormat, convert};
+    use std::io::Write;
+    let Ok(tools) = FfmpegPaths::get() else {
+        eprintln!("ffmpeg not found; skipping");
+        return;
+    };
+    let (w, h) = (16u32, 8u32);
+    // Left half red, right half blue.
+    let rgba: Vec<u8> = (0..w * h)
+        .flat_map(|i| if i % w < w / 2 { [255, 0, 0, 255] } else { [0, 0, 255, 255] })
+        .collect();
+    for fmt in [PixelFormat::Yuv420p, PixelFormat::Nv12, PixelFormat::Uyvy422] {
+        let mut raw = Vec::new();
+        convert(&rgba, w, h, fmt, &mut raw);
+        let mut child = Command::new(&tools.ffmpeg)
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                fmt.ffmpeg_name(),
+            ])
+            .args([
+                "-color_range",
+                "tv",
+                "-colorspace",
+                "bt709",
+                "-s",
+                &format!("{w}x{h}"),
+                "-i",
+                "pipe:0",
+            ])
+            .args([
+                "-vf",
+                "scale=in_color_matrix=bt709:in_range=tv",
+                "-pix_fmt",
+                "rgb24",
+                "-f",
+                "rawvideo",
+                "-",
+            ])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(&raw).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "{fmt}");
+        let px = |x: u32, y: u32| {
+            let i = ((y * w + x) * 3) as usize;
+            [out.stdout[i], out.stdout[i + 1], out.stdout[i + 2]]
+        };
+        for (x, want) in [(2, [255u8, 0, 0]), (13, [0, 0, 255])] {
+            let got = px(x, 3);
+            assert!(
+                got.iter().zip(want).all(|(g, w)| (*g as i32 - w as i32).abs() <= 6),
+                "{fmt}: pixel {x} = {got:?}, want {want:?}"
+            );
+        }
+    }
 }

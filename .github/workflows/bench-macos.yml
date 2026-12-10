@@ -1,0 +1,80 @@
+name: Bench (macOS)
+
+# Render/export benchmark on Apple Silicon with VideoToolbox (issue #12).
+# Writes the result tables to the job summary and uploads them as an
+# artifact. Fails if VideoToolbox was expected but the encoder selection fell
+# back to software without a logged reason (`--check-hw`).
+
+on:
+  pull_request:
+    paths:
+      - "crates/engine/**"
+      - ".github/workflows/bench-macos.yml"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: "Length of each export run in seconds"
+        required: false
+        default: "10"
+
+concurrency:
+  group: bench-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  bench:
+    name: render benchmark (macos-15)
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: FFmpeg
+        run: brew install ffmpeg
+      - name: Machine
+        run: |
+          {
+            echo "## Machine"
+            echo
+            echo '```'
+            echo "cpu: $(sysctl -n machdep.cpu.brand_string), $(sysctl -n hw.ncpu) logical cores, $(( $(sysctl -n hw.memsize) / 1073741824 )) GiB"
+            sw_vers
+            ffmpeg -hide_banner -version | head -n 1
+            echo "VideoToolbox encoders:"
+            ffmpeg -hide_banner -encoders | grep videotoolbox || echo "  (none)"
+            ffmpeg -hide_banner -hwaccels
+            echo '```'
+            echo
+          } | tee machine.md
+      - name: Build benchmark
+        run: cargo build -p premiere-engine --release --example bench_render
+      - name: Run benchmark
+        env:
+          BENCH_SECONDS: ${{ inputs.seconds || '10' }}
+          RUST_BACKTRACE: "1"
+        run: |
+          set -o pipefail
+          ./target/release/examples/bench_render --seconds "$BENCH_SECONDS" --json bench.json --check-hw 2>&1 | tee bench.md
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "# Render benchmark (macOS, VideoToolbox)"
+            echo
+            [ -f machine.md ] && cat machine.md
+            [ -f bench.md ] && cat bench.md || echo "benchmark did not run"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-macos
+          path: |
+            machine.md
+            bench.md
+            bench.json
+          if-no-files-found: warn

@@ -4168,7 +4168,11 @@ name = "premiere-ffi"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "image",
+ "log",
+ "premiere-ai",
  "premiere-core",
+ "premiere-engine",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",

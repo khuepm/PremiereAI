@@ -1,0 +1,76 @@
+name: Mobile
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  android:
+    name: Android (debug APK)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - name: Rust libraries (arm64-v8a, x86_64)
+        # The runner image ships the Android SDK and NDK (ANDROID_HOME, ANDROID_NDK_HOME).
+        run: scripts/build-android.sh
+      - name: Kotlin bindings
+        run: scripts/gen-bindings.sh
+      - name: Bindings smoke test (JVM, host library)
+        working-directory: mobile/android
+        run: ./gradlew --no-daemon :bindings-smoke:run
+      - name: Assemble
+        working-directory: mobile/android
+        run: ./gradlew --no-daemon :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PremiereAI-android-debug
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+  ios:
+    name: iOS (simulator build)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+      - name: XcodeGen
+        run: brew install xcodegen
+      - name: Rust XCFramework and Swift bindings
+        run: scripts/build-ios.sh
+      - name: Generate Xcode project
+        working-directory: mobile/ios
+        run: xcodegen generate
+      - name: Build for the iOS Simulator
+        working-directory: mobile/ios
+        run: >
+          xcodebuild build
+          -project PremiereAI.xcodeproj
+          -scheme PremiereAI
+          -configuration Debug
+          -sdk iphonesimulator
+          -destination 'generic/platform=iOS Simulator'
+          -derivedDataPath build
+          ARCHS=arm64
+          CODE_SIGNING_ALLOWED=NO

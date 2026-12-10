@@ -12,7 +12,7 @@ repository = "https://github.com/khuepm/PremiereAI"
 [workspace.dependencies]
 premiere-core = { path = "crates/core" }
 premiere-media-sources = { path = "crates/media-sources" }
-premiere-engine = { path = "crates/engine" }
+premiere-engine = { path = "crates/engine", default-features = false }
 premiere-ai = { path = "crates/ai" }
 
 anyhow = "1"

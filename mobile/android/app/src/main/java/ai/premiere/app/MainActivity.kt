@@ -1,115 +1,153 @@
 package ai.premiere.app
 
+import ai.premiere.app.ui.EditorScreen
+import ai.premiere.app.ui.ExportScreen
+import ai.premiere.app.ui.IngestScreen
+import ai.premiere.app.ui.Obsidian
+import ai.premiere.app.ui.PremiereTheme
+import ai.premiere.app.ui.ProcessingScreen
+import ai.premiere.app.ui.SettingsScreen
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import uniffi.premiere_ffi.FfiClip
-import uniffi.premiere_ffi.FfiClipRole
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-/** Obsidian Flow tokens (ui/stitch_video/obsidian_flow/DESIGN.md, crates/app/src/theme.rs). */
-object Obsidian {
-    val Surface = Color(0xFF0E0E0E)
-    val SurfaceContainer = Color(0xFF1A1A1A)
-    val OnSurface = Color.White
-    val OnSurfaceVariant = Color(0xFFADAAAA)
-    val Primary = Color(0xFFB6A0FF)
-    val PrimaryDim = Color(0xFF7E51FF)
-    val Secondary = Color(0xFF00E3FD)
-    val Tertiary = Color(0xFFFF96BB)
-}
-
-/** SKELETON activity: shows the Rust-owned timeline as a list of tonal blocks. */
 class MainActivity : ComponentActivity() {
-    private val viewModel: ProjectViewModel by viewModels()
+    private val vm: PremiereViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setContent { TimelineScreen(viewModel) }
+        setContent { PremiereTheme { App(vm) } }
     }
 }
 
+private data class Tab(val screen: Screen, val icon: ImageVector, val label: String)
+
+private val TABS = listOf(
+    Tab(Screen.Ingest, Icons.Filled.Add, "Ingest"),
+    Tab(Screen.Processing, Icons.Filled.Star, "AI"),
+    Tab(Screen.Editor, Icons.Filled.Edit, "Editor"),
+    Tab(Screen.Export, Icons.Filled.Share, "Export"),
+    Tab(Screen.Settings, Icons.Filled.Settings, "Settings"),
+)
+
+/** The chrome: brand bar, the current screen, notices and the bottom navigation. */
 @Composable
-fun TimelineScreen(viewModel: ProjectViewModel) {
-    val state by viewModel.state.collectAsState()
+private fun App(vm: PremiereViewModel) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    val thumbnails by vm.thumbnails.collectAsStateWithLifecycle()
+    BackHandler(enabled = state.screen != Screen.Ingest) { vm.show(Screen.Ingest) }
     Column(
         Modifier
             .fillMaxSize()
             .background(Obsidian.Surface)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .systemBarsPadding()
+            .imePadding(),
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(state.name, color = Obsidian.OnSurface, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Text(formatMs(state.totalDurationMs), color = Obsidian.OnSurfaceVariant)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "PREMIEREAI",
+                color = Obsidian.Primary,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 22.sp,
+                letterSpacing = 3.sp,
+                modifier = Modifier.weight(1f),
+            )
+            if (state.screen == Screen.Editor) {
+                Text(
+                    "Export",
+                    color = Obsidian.OnSurface,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.clickable { vm.show(Screen.Export) }.padding(8.dp),
+                )
+            }
         }
-        state.progress?.let { LinearProgressIndicator(progress = { it }, color = Obsidian.Primary) }
-        state.error?.let { Text(it, color = Color(0xFFFF6E84)) }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(state.clips, key = { it.id }) { ClipRow(it) }
+        state.notice?.let { text ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .clip(RoundedCornerShape(Obsidian.RadiusMd))
+                    .background(Obsidian.SurfaceHigh)
+                    .padding(start = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(text, color = Obsidian.OnSurface, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                IconButton(onClick = vm::dismissNotice) { Icon(Icons.Filled.Close, "Dismiss", tint = Obsidian.OnSurfaceVariant) }
+            }
         }
+        Box(Modifier.weight(1f)) {
+            when (state.screen) {
+                Screen.Ingest -> IngestScreen(state, thumbnails, vm)
+                Screen.Processing -> ProcessingScreen(state, vm)
+                Screen.Editor -> EditorScreen(state, thumbnails, vm)
+                Screen.Export -> ExportScreen(state, vm)
+                Screen.Settings -> SettingsScreen(state, vm)
+            }
+        }
+        BottomNav(state.screen, onSelect = vm::show)
     }
 }
 
 @Composable
-fun ClipRow(clip: FfiClip) {
+private fun BottomNav(current: Screen, onSelect: (Screen) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(topStart = Obsidian.RadiusXl, topEnd = Obsidian.RadiusXl))
             .background(Obsidian.SurfaceContainer)
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
-        Spacer(
-            Modifier
-                .width(8.dp)
-                .height(36.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(roleColor(clip.role).copy(alpha = 0.4f)),
-        )
-        Spacer(Modifier.width(12.dp))
-        Column {
-            Text(clip.label, color = Obsidian.OnSurface, maxLines = 1)
-            Text("${formatMs(clip.startMs)}  ·  ${clip.durationMs} ms", color = Obsidian.OnSurfaceVariant, fontSize = 12.sp)
+        for (tab in TABS) {
+            val selected = tab.screen == current
+            Box(
+                Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(Obsidian.RadiusLg))
+                    .background(if (selected) Obsidian.PrimaryGradient else Obsidian.SurfaceContainer.let { androidx.compose.ui.graphics.SolidColor(it) })
+                    .clickable { onSelect(tab.screen) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(tab.icon, tab.label, tint = if (selected) Obsidian.OnPrimary else Obsidian.OnSurfaceVariant)
+            }
         }
     }
-}
-
-private fun roleColor(role: FfiClipRole): Color = when (role) {
-    FfiClipRole.FACE -> Obsidian.Tertiary
-    FfiClipRole.AERIAL -> Obsidian.Secondary
-    FfiClipRole.TITLE -> Obsidian.Primary
-    FfiClipRole.AI_GENERATED -> Obsidian.PrimaryDim
-    FfiClipRole.SCENE, FfiClipRole.CLOSE_UP -> Obsidian.OnSurfaceVariant
-}
-
-private fun formatMs(ms: ULong): String {
-    val s = (ms / 1000uL).toLong()
-    return "%d:%02d.%d".format(s / 60, s % 60, ((ms % 1000uL) / 100uL).toLong())
 }

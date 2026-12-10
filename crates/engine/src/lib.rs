@@ -43,10 +43,11 @@ pub mod probe;
 pub mod resize;
 
 pub use audio::{detect_beats, waveform};
+pub use cache::VideoFrameSource;
 pub use compositor::{CpuCompositor, FrameCompositor, SourceImage};
 pub use decode::{VideoReader, load_image, thumbnail, thumbnail_cached};
 pub use encode::{EncoderCaps, EncoderChoice, Platform, select_encoder};
-pub use export::{Engine, ExportReport, export};
+pub use export::{Engine, ExportReport, ExportStats, export, frame_count};
 pub use ffmpeg::{FfmpegPaths, ffmpeg_available};
 pub use image::RgbaImage;
 pub use plan::{Active, ClipAt, active_clips};

@@ -10,11 +10,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 /// any thread; calls are serialised by an internal mutex. Callers on the main
 /// thread should only use the cheap accessors (see `docs/mobile.md`).
 ///
-/// EXTENSION POINT (engine): render / export methods
-/// (`render(settings, listener, cancel)`) will take the lock only long enough
-/// to clone the `Project`, then render without holding it.
-/// EXTENSION POINT (ai): `direct(brief, listener)` will run the AI director on
-/// a cloned `Project` and swap the result in with [`ProjectHandle::replace`].
+/// Long operations (`ai_draft`, `run_prompt`, `render_frame`, `start_export`)
+/// take the lock only long enough to clone the `Project`, work on the copy
+/// without holding it, and lock again to apply the result.
 #[derive(uniffi::Object)]
 pub struct ProjectHandle {
     inner: Mutex<Project>,
@@ -137,6 +135,40 @@ impl ProjectHandle {
         Ok(self.lock().add_asset(asset))
     }
 
+    /// Imports a media file the app has copied into its storage and returns
+    /// the asset. Still images are decoded and measured in Rust (an
+    /// undecodable image is rejected); for videos and audio pass the
+    /// metadata the platform read (AVAsset / MediaMetadataRetriever) in
+    /// `info`: video clips need their size to render. Importing the same
+    /// path twice returns the existing asset.
+    pub fn import_media(&self, path: String, info: Option<FfiMediaInfo>) -> FfiResult<FfiAsset> {
+        if !Path::new(&path).is_file() {
+            return Err(FfiError::Io(format!("no such file: {path}")));
+        }
+        let mut asset = MediaAsset::from_path(path)?;
+        if asset.kind == MediaKind::Image {
+            premiere_engine::probe_asset(&mut asset).map_err(|e| FfiError::Invalid(format!("cannot read image {}: {e}", asset.name)))?;
+            // ffprobe (desktop builds) can "succeed" on garbage with a 0x0 size.
+            if asset.width.unwrap_or(0) == 0 || asset.height.unwrap_or(0) == 0 {
+                return Err(FfiError::Invalid(format!("cannot read image {}: no picture size", asset.name)));
+            }
+        }
+        if let Some(info) = info {
+            info.apply(&mut asset);
+        }
+        let mut p = self.lock();
+        let id = p.add_asset(asset);
+        Ok(FfiAsset::from(p.asset(&id).expect("just added")))
+    }
+
+    /// Updates the metadata of an asset (e.g. once the platform finished probing it).
+    pub fn set_asset_info(&self, id: String, info: FfiMediaInfo) -> FfiResult<()> {
+        let mut p = self.lock();
+        let asset = p.assets.iter_mut().find(|a| a.id == id).ok_or_else(|| not_found("asset", &id))?;
+        info.apply(asset);
+        Ok(())
+    }
+
     /// Removes an asset together with every clip / music clip that uses it.
     pub fn remove_asset(&self, id: String) -> FfiResult<()> {
         let mut p = self.lock();
@@ -227,6 +259,20 @@ impl ProjectHandle {
     pub fn clip_motion_json(&self, id: String) -> FfiResult<String> {
         let motion = clip_mut(&mut self.lock(), &id)?.motion.clone();
         Ok(serde_json::to_string(&motion).map_err(premiere_core::Error::from)?)
+    }
+
+    /// Applies one of [`crate::motion_presets`] (`push_in`, `pan_left`, ...).
+    pub fn set_clip_motion_preset(&self, id: String, preset: String) -> FfiResult<()> {
+        let motion =
+            premiere_ai::motion_preset(&preset, 0).ok_or_else(|| FfiError::Invalid(format!("unknown motion preset `{preset}`")))?;
+        clip_mut(&mut self.lock(), &id)?.motion = motion;
+        Ok(())
+    }
+
+    /// Removes every filter (colour grade, vignette ...) from the clip.
+    pub fn clear_clip_filters(&self, id: String) -> FfiResult<()> {
+        clip_mut(&mut self.lock(), &id)?.filters.clear();
+        Ok(())
     }
 
     /// Sets the transition from the previous clip into this one.
