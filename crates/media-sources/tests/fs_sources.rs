@@ -26,7 +26,7 @@ fn dcim_discovery_listing_and_copy() {
     write(&vol.join("USBSTICK/docs/readme.png"), &png, 1); // no DCIM: not a device
     // gvfs style: <host>/<storage>/DCIM
     let gvfs = tmp.path().join("gvfs");
-    write(&gvfs.join("mtp:host=Pixel/Internal storage/DCIM/Camera/pix.jpg"), &png, 100);
+    write(&gvfs.join("mtp_host=Pixel/Internal storage/DCIM/Camera/pix.jpg"), &png, 100);
 
     let src = DeviceSource::with_roots(vec![vol.clone(), gvfs, tmp.path().join("does-not-exist")]);
     let devices = src.devices();
