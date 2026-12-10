@@ -264,7 +264,8 @@ fn import_media_probes_images_and_takes_platform_info() {
 
     // A file with an image extension that is not an image is rejected.
     let fake = touch(dir.path(), "fake.jpg");
-    assert!(matches!(h.import_media(fake, None), Err(FfiError::Invalid(_))));
+    let r = h.import_media(fake, None);
+    assert!(matches!(r, Err(FfiError::Invalid(_))), "{r:?}");
     assert!(matches!(
         h.import_media("/definitely/missing.png".into(), None),
         Err(FfiError::Io(_))

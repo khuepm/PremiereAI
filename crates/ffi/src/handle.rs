@@ -148,6 +148,10 @@ impl ProjectHandle {
         let mut asset = MediaAsset::from_path(path)?;
         if asset.kind == MediaKind::Image {
             premiere_engine::probe_asset(&mut asset).map_err(|e| FfiError::Invalid(format!("cannot read image {}: {e}", asset.name)))?;
+            // ffprobe (desktop builds) can "succeed" on garbage with a 0x0 size.
+            if asset.width.unwrap_or(0) == 0 || asset.height.unwrap_or(0) == 0 {
+                return Err(FfiError::Invalid(format!("cannot read image {}: no picture size", asset.name)));
+            }
         }
         if let Some(info) = info {
             info.apply(&mut asset);
