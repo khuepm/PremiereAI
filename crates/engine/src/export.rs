@@ -133,6 +133,14 @@ impl Engine {
         Self::with_compositor(Arc::new(CpuCompositor::new()))
     }
 
+    /// CPU compositor with a smaller (or larger) source cache, e.g. on phones.
+    pub fn with_cache_budget(budget_bytes: usize) -> Self {
+        Self {
+            store: Arc::new(SourceStore::new(budget_bytes)),
+            compositor: Arc::new(CpuCompositor::new()),
+        }
+    }
+
     /// Uses another compositor backend (e.g. a future wgpu one).
     pub fn with_compositor(compositor: Arc<dyn FrameCompositor>) -> Self {
         Self {

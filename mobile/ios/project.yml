@@ -1,0 +1,51 @@
+# XcodeGen spec for the iOS app. Generate the (git-ignored) project with:
+#
+#   scripts/build-ios.sh            # Rust XCFramework + Swift bindings into Kit/
+#   cd mobile/ios && xcodegen generate
+#   open PremiereAI.xcodeproj
+#
+# The app target is a thin host; screens, view model and platform services
+# live in the PremiereAIKit Swift package (Kit/).
+name: PremiereAI
+options:
+  bundleIdPrefix: ai.premiere
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+packages:
+  PremiereAIKit:
+    path: Kit
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+targets:
+  PremiereAI:
+    type: application
+    platform: iOS
+    sources:
+      - App
+    dependencies:
+      - package: PremiereAIKit
+        product: PremiereAIKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ai.premiere.app
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: PremiereAI
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: PremiereAI saves exported videos to your photo library.
+        INFOPLIST_KEY_UIUserInterfaceStyle: Dark
+schemes:
+  PremiereAI:
+    build:
+      targets:
+        PremiereAI: all
+    run:
+      config: Debug
+    archive:
+      config: Release

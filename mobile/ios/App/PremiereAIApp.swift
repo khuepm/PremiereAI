@@ -1,15 +1,14 @@
 import PremiereAIKit
 import SwiftUI
 
-/// SKELETON app entry point. Add this file to an iOS App target in Xcode that
-/// depends on the `PremiereAIKit` product of this package (see docs/mobile.md).
+/// The app target only hosts the kit (mobile/ios/Kit); see project.yml.
 @main
 struct PremiereAIApp: App {
-    @StateObject private var model = ProjectViewModel(name: "Project Alpha")
+    @StateObject private var model = AppModel()
 
     var body: some Scene {
         WindowGroup {
-            TimelineView(model: model)
+            RootView(model: model)
                 .preferredColorScheme(.dark)
         }
     }

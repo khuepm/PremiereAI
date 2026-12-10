@@ -161,6 +161,23 @@ impl From<&MediaAsset> for FfiAsset {
     }
 }
 
+/// Metadata the platform read from a video / audio file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, uniffi::Record)]
+pub struct FfiMediaInfo {
+    pub duration_ms: Option<u64>,
+    /// Display size (rotation already applied).
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
+impl FfiMediaInfo {
+    pub(crate) fn apply(&self, asset: &mut MediaAsset) {
+        asset.duration_ms = self.duration_ms.or(asset.duration_ms);
+        asset.width = self.width.filter(|w| *w > 0).or(asset.width);
+        asset.height = self.height.filter(|h| *h > 0).or(asset.height);
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiClip {
     pub id: String,
@@ -175,6 +192,10 @@ pub struct FfiClip {
     pub transition_duration_ms: u64,
     /// Name of the clip's motion preset, when it has one.
     pub motion_name: Option<String>,
+    /// Filter types in order (`color_grade`, `vignette`, ...).
+    pub filter_names: Vec<String>,
+    /// Number of overlay layers (e.g. AI generated graphics).
+    pub overlay_count: u32,
 }
 
 impl FfiClip {
@@ -190,6 +211,16 @@ impl FfiClip {
             transition_kind: c.transition_in.map(|t| t.kind.into()),
             transition_duration_ms: c.transition_in.map(|t| t.duration_ms).unwrap_or(0),
             motion_name: c.motion.name.clone(),
+            filter_names: c
+                .filters
+                .iter()
+                .filter_map(|f| {
+                    serde_json::to_value(f)
+                        .ok()
+                        .and_then(|v| v.get("type").and_then(|t| t.as_str()).map(str::to_string))
+                })
+                .collect(),
+            overlay_count: c.overlays.len() as u32,
         }
     }
 }

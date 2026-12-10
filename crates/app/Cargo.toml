@@ -13,7 +13,7 @@ path = "src/main.rs"
 premiere-core.workspace = true
 premiere-media-sources.workspace = true
 premiere-ai.workspace = true
-premiere-engine.workspace = true
+premiere-engine = { workspace = true, features = ["ffmpeg"] }
 image.workspace = true
 futures = "0.3"
 serde_json.workspace = true

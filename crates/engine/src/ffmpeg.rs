@@ -13,7 +13,6 @@ use crate::err;
 use premiere_core::Result;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::OnceLock;
 
 /// Resolved paths of the FFmpeg tools.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,7 +102,21 @@ fn find_in(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
 
 impl FfmpegPaths {
     /// The process-wide located tools (looked up once).
+    ///
+    /// Every FFmpeg-backed code path goes through here, so a build without
+    /// the `ffmpeg` feature (iOS / Android) fails cleanly with
+    /// [`premiere_core::Error::Unsupported`] and never spawns a process.
+    #[cfg(not(feature = "ffmpeg"))]
     pub fn get() -> Result<&'static FfmpegPaths> {
+        Err(premiere_core::Error::Unsupported(
+            "FFmpeg is not part of this build: video decoding, audio mixing and FFmpeg export are unavailable".into(),
+        ))
+    }
+
+    /// The process-wide located tools (looked up once).
+    #[cfg(feature = "ffmpeg")]
+    pub fn get() -> Result<&'static FfmpegPaths> {
+        use std::sync::OnceLock;
         static PATHS: OnceLock<Option<FfmpegPaths>> = OnceLock::new();
         PATHS.get_or_init(locate).as_ref().ok_or_else(|| {
             premiere_core::Error::NotConfigured(
