@@ -149,7 +149,7 @@ Project (JSON, premiere-core)
    │                             LRU (byte budget), video readers stream forward
    ├─ FrameCompositor (trait)    CpuCompositor now (rayon, fixed-point bilinear SWAR),
    │                             wgpu/Metal backend next
-   ├─ color::convert             RGBA → NV12 / YUV420p (BT.709) in parallel
+   ├─ color::convert             RGBA → NV12 / YUV420p / UYVY422 (BT.709) in parallel
    └─ ffmpeg subprocess          rawvideo stdin → encoder (VideoToolbox / NVENC / QSV /
                                  VAAPI after self-test / libx264 / libx265 / prores_ks)
                                  + music filter graph → AAC → MP4/MOV (+faststart)
@@ -171,12 +171,15 @@ Key decisions and why:
   converted in parallel batches; a bounded channel feeds a writer thread so
   rendering overlaps encoding and stalls when the encoder is behind.
 * **Convert to YUV in Rust.** Feeding the encoder its native layout (NV12
-  for VideoToolbox/QSV/VAAPI, I420 for x264/NVENC) avoids FFmpeg's
-  single-threaded swscale pass and cuts pipe traffic by 62%.
+  for H.264/HEVC VideoToolbox, QSV and VAAPI, UYVY 4:2:2 for ProRes
+  VideoToolbox, I420 for x264/NVENC) avoids FFmpeg's single-threaded
+  swscale pass and cuts pipe traffic by 62% (50% for UYVY).
 * **Hardware encoders only when proven.** `ffmpeg -encoders` lists NVENC
-  even without an NVIDIA GPU, so non-Apple hardware encoders must pass a
-  short self-test encode first; VideoToolbox uses `-allow_sw 1` instead.
-  Any hardware failure during export retries once in software.
+  even without an NVIDIA GPU, so every hardware encoder, VideoToolbox
+  included, must pass a short self-test encode first (VideoToolbox also
+  runs with `-allow_sw 1`). Each skipped candidate leaves a reason in the
+  export report. Any hardware failure during export retries once in
+  software.
 * **Audio in the same FFmpeg process.** The mix is a filter graph built from
   `Timeline.music` (and the original sound of video clips), trimmed/padded to
   exactly the video length. `aloop` loops from the clip's in-point; files
