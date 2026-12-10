@@ -24,6 +24,6 @@ echo "==> NDK: ${ANDROID_NDK_HOME:-<cargo-ndk default>}"
 OUT=mobile/android/app/src/main/jniLibs
 rm -rf "$OUT"
 # minSdk of the app is 26.
-cargo ndk -t arm64-v8a -t x86_64 --platform 26 -o "$OUT" build -p premiere-ffi "${PROFILE_ARGS[@]}"
+cargo ndk -t arm64-v8a -t x86_64 --platform 26 -o "$OUT" build -p premiere-ffi ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"}
 
 find "$OUT" -name '*.so' -exec ls -lh {} \;

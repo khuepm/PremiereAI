@@ -24,7 +24,7 @@ case "$(uname -s)" in
 esac
 
 echo "==> building premiere-ffi ($PROFILE_DIR)"
-cargo build -p premiere-ffi --features cli "${CARGO_PROFILE_ARGS[@]}"
+cargo build -p premiere-ffi --features cli ${CARGO_PROFILE_ARGS[@]+"${CARGO_PROFILE_ARGS[@]}"}
 
 LIB="${CARGO_TARGET_DIR:-target}/$PROFILE_DIR/libpremiere_ffi.$LIB_EXT"
 [[ -f "$LIB" ]] || { echo "missing $LIB" >&2; exit 1; }

@@ -30,7 +30,7 @@ TARGETS=(aarch64-apple-ios aarch64-apple-ios-sim)
 for target in "${TARGETS[@]}"; do
     echo "==> premiere-ffi for $target ($PROFILE)"
     # Static library only: the app links it into its own binary.
-    cargo rustc -p premiere-ffi --lib --crate-type staticlib --target "$target" "${PROFILE_ARGS[@]}"
+    cargo rustc -p premiere-ffi --lib --crate-type staticlib --target "$target" ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"}
 done
 
 scripts/gen-bindings.sh
