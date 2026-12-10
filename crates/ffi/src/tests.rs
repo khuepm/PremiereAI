@@ -419,6 +419,34 @@ fn export_session_renders_every_frame_in_order() {
 }
 
 #[test]
+fn export_session_yuv_layouts() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = ProjectHandle::new("y".into());
+    let white = h.import_media(png(dir.path(), "w.png", 64, 64, [255, 255, 255]), None).unwrap();
+    let clip = h.append_clip(white.id, 500).unwrap();
+    h.set_clip_motion_json(clip, no_motion()).unwrap();
+    let s = h
+        .start_export(FfiExportSettings {
+            aspect: FfiAspectRatio::Landscape16x9,
+            resolution: FfiResolution::Hd720,
+            fps: 4,
+        })
+        .unwrap();
+    let (w, h_px) = (s.width() as usize, s.height() as usize);
+    assert_eq!((w, h_px), (1280, 720));
+    let i420 = s.render_frame_as(0, FfiPixelFormat::I420).unwrap();
+    let nv12 = s.render_frame_as(1, FfiPixelFormat::Nv12).unwrap();
+    let rgba = s.render_frame_as(0, FfiPixelFormat::Rgba).unwrap();
+    assert_eq!(i420.len(), w * h_px * 3 / 2);
+    assert_eq!(nv12.len(), w * h_px * 3 / 2);
+    assert_eq!(rgba.len(), w * h_px * 4);
+    // White in BT.709 limited range: Y = 235, U = V = 128.
+    assert_eq!(i420[w * h_px / 2 + w / 2], 235);
+    assert_eq!(i420[w * h_px + 10], 128);
+    assert_eq!(nv12[w * h_px + 11], 128);
+}
+
+#[test]
 fn export_validation() {
     let h = ProjectHandle::new("e".into());
     let settings = FfiExportSettings {
@@ -512,6 +540,7 @@ fn ai_draft_offline_builds_a_timeline() {
     let got = rec.0.lock().unwrap();
     assert!(got.len() >= 3);
     assert_eq!(got.last().unwrap().0, 1.0);
+    assert!(got.windows(2).all(|w| w[0].0 <= w[1].0), "fractions never go backwards");
 }
 
 #[test]

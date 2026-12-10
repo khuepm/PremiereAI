@@ -15,5 +15,10 @@
 /mobile/android/generated/
 /mobile/android/app/src/main/jniLibs/
 /mobile/android/.gradle/
-/mobile/android/build/
-/mobile/android/app/build/
+/mobile/android/.kotlin/
+/mobile/android/local.properties
+/mobile/android/**/build/
+/mobile/ios/build/
+/mobile/ios/DerivedData/
+/mobile/ios/PremiereAI.xcodeproj/
+/mobile/ios/Rust/

@@ -9,9 +9,9 @@ use crate::error::{FfiError, FfiResult};
 use crate::handle::ProjectHandle;
 use crate::{ProgressListener, progress_from_listener};
 use premiere_ai::{Director, DraftOptions, EditOp};
-use premiere_core::{CancelToken, MediaKind, OverlayLayer, ProgressUpdate};
+use premiere_core::{CancelToken, MediaKind, OverlayLayer, Progress, ProgressUpdate};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// Cancels a running long operation (AI draft). Create one per operation,
 /// pass it in, and call `cancel()` from any thread.
@@ -77,6 +77,19 @@ pub struct FfiPromptResult {
     pub pending: Vec<FfiPendingAction>,
 }
 
+/// Never lets the reported fraction go backwards (the director restarts its
+/// own scale after the FFI's analysis step), so progress rings do not jump.
+fn monotonic(inner: Progress) -> Progress {
+    let max = Mutex::new(0.0f32);
+    Arc::new(move |mut u: ProgressUpdate| {
+        let mut m = max.lock().unwrap_or_else(|p| p.into_inner());
+        u.fraction = u.fraction.max(*m);
+        *m = u.fraction;
+        drop(m);
+        inner(u)
+    })
+}
+
 /// Motion preset names accepted by [`ProjectHandle::set_clip_motion_preset`].
 #[uniffi::export]
 pub fn motion_presets() -> Vec<String> {
@@ -98,7 +111,7 @@ impl ProjectHandle {
         listener: Arc<dyn ProgressListener>,
         cancel: Arc<CancelHandle>,
     ) -> FfiResult<FfiDraftResult> {
-        let progress = progress_from_listener(listener);
+        let progress = monotonic(progress_from_listener(listener));
         let cancel = cancel.token();
         let config = config.to_app_config();
         let mut project = self.snapshot();

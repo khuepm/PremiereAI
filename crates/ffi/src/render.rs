@@ -13,6 +13,7 @@ use crate::error::{FfiError, FfiResult};
 use crate::handle::ProjectHandle;
 use crate::types::FfiAspectRatio;
 use premiere_core::{AspectRatio, ExportSettings, MediaKind, Project, Resolution};
+use premiere_engine::color::{PixelFormat, convert};
 use premiere_engine::{Engine, RgbaImage, VideoFrameSource};
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -256,6 +257,32 @@ impl ExportSession {
         *guard = Some(Batch { first: index, frames });
         Ok(first)
     }
+
+    /// Frame `index` in an encoder input layout (see [`FfiPixelFormat`]).
+    /// YUV output is BT.709 limited range; tag the encoder accordingly.
+    pub fn render_frame_as(&self, index: u64, format: FfiPixelFormat) -> FfiResult<Vec<u8>> {
+        let rgba = self.render_frame(index)?;
+        let fmt = match format {
+            FfiPixelFormat::Rgba => return Ok(rgba),
+            FfiPixelFormat::I420 => PixelFormat::Yuv420p,
+            FfiPixelFormat::Nv12 => PixelFormat::Nv12,
+        };
+        let mut out = Vec::new();
+        convert(&rgba, self.width, self.height, fmt, &mut out);
+        Ok(out)
+    }
+}
+
+/// Pixel layouts [`ExportSession::render_frame_as`] can produce.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiPixelFormat {
+    /// Packed RGBA8, `w*h*4` bytes.
+    Rgba,
+    /// Planar 4:2:0: Y (`w*h`), then U, then V (`w/2*h/2` each). For MediaCodec.
+    I420,
+    /// Semi-planar 4:2:0: Y, then interleaved UV. For CVPixelBuffer
+    /// `kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange`.
+    Nv12,
 }
 
 #[uniffi::export]

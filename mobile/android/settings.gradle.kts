@@ -1,4 +1,4 @@
-// SKELETON: not built in CI (needs the Android SDK). See docs/mobile.md.
+// Android app for PremiereAI. Build steps (Rust libraries, bindings): docs/mobile.md.
 pluginManagement {
     repositories {
         google()
@@ -7,6 +7,7 @@ pluginManagement {
     }
 }
 dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
         mavenCentral()
@@ -14,3 +15,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "PremiereAI"
 include(":app")
+include(":bindings-smoke")
