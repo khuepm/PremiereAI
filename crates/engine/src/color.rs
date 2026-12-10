@@ -16,6 +16,9 @@ pub enum PixelFormat {
     Yuv420p,
     /// Semi-planar 4:2:0 (VideoToolbox, VAAPI, QSV native layout).
     Nv12,
+    /// Packed 4:2:2 `U Y0 V Y1` (`2vuy`, a native VideoToolbox layout for
+    /// ProRes 422: keeps full vertical chroma at 2 bytes per pixel).
+    Uyvy422,
 }
 
 impl PixelFormat {
@@ -24,6 +27,7 @@ impl PixelFormat {
             Self::Rgba => "rgba",
             Self::Yuv420p => "yuv420p",
             Self::Nv12 => "nv12",
+            Self::Uyvy422 => "uyvy422",
         }
     }
 
@@ -32,6 +36,7 @@ impl PixelFormat {
         match self {
             Self::Rgba => w * h * 4,
             Self::Yuv420p | Self::Nv12 => w * h + 2 * (w.div_ceil(2) * h.div_ceil(2)),
+            Self::Uyvy422 => w.div_ceil(2) * 4 * h,
         }
     }
 
@@ -72,12 +77,24 @@ fn uv_of(r: i32, g: i32, b: i32) -> (u8, u8) {
 }
 
 /// Converts an opaque RGBA frame into `out` (`fmt.frame_len(w, h)` bytes).
-/// `w` and `h` must be even for the YUV formats.
+/// `w` must be even for the YUV formats, `h` too for the 4:2:0 ones.
 pub fn convert(rgba: &[u8], w: u32, h: u32, fmt: PixelFormat, out: &mut Vec<u8>) {
     out.resize(fmt.frame_len(w, h), 0);
     let (w, h) = (w as usize, h as usize);
     if fmt == PixelFormat::Rgba {
         out.copy_from_slice(rgba);
+        return;
+    }
+    if fmt == PixelFormat::Uyvy422 {
+        out.par_chunks_mut(w * 2).zip(rgba.par_chunks(w * 4)).for_each(|(dst, src)| {
+            for (d, s) in dst.as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<8>().0) {
+                let (a, b) = ((s[0] as i32, s[1] as i32, s[2] as i32), (s[4] as i32, s[5] as i32, s[6] as i32));
+                // Horizontal pair: chroma of the sum of 2 pixels, scaled like
+                // the 4-pixel sum of the 4:2:0 path.
+                let (u, v) = uv_of(2 * (a.0 + b.0), 2 * (a.1 + b.1), 2 * (a.2 + b.2));
+                *d = [u, y_of(a.0, a.1, a.2), v, y_of(b.0, b.1, b.2)];
+            }
+        });
         return;
     }
     let (ypl, chroma) = out.split_at_mut(w * h);
@@ -103,7 +120,7 @@ pub fn convert(rgba: &[u8], w: u32, h: u32, fmt: PixelFormat, out: &mut Vec<u8>)
                     })
                 });
         }
-        PixelFormat::Rgba => unreachable!(),
+        PixelFormat::Rgba | PixelFormat::Uyvy422 => unreachable!(),
     }
 }
 
@@ -147,6 +164,15 @@ mod tests {
         assert_eq!(out.len(), 12);
         assert!((out[0] as i32 - 63).abs() <= 1, "{out:?}");
         assert!((out[8] as i32 - 102).abs() <= 1 && (out[9] as i32 - 240).abs() <= 1, "{out:?}");
+        convert(&red, w, h, PixelFormat::Uyvy422, &mut out);
+        assert_eq!(out.len(), 16);
+        for px in out.chunks(4) {
+            assert!((px[1] as i32 - 63).abs() <= 1 && (px[3] as i32 - 63).abs() <= 1, "{out:?}");
+            assert!((px[0] as i32 - 102).abs() <= 1 && (px[2] as i32 - 240).abs() <= 1, "{out:?}");
+        }
+        // White | black pair: Y follows each pixel, chroma stays neutral.
+        convert(&rgba, w, h, PixelFormat::Uyvy422, &mut out);
+        assert_eq!(&out[..8], &[128, 235, 128, 235, 128, 16, 128, 16]);
         convert(&red, w, h, PixelFormat::Rgba, &mut out);
         assert_eq!(out, red);
     }

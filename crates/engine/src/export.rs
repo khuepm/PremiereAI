@@ -23,6 +23,7 @@ use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -46,6 +47,41 @@ pub struct ExportReport {
     pub compositor: String,
     pub has_audio: bool,
     pub output_bytes: u64,
+    /// Why preferred hardware encoders were skipped (see
+    /// [`EncoderChoice::notes`]), plus the reason for a runtime fallback.
+    pub encoder_notes: Vec<String>,
+    /// Where the time went.
+    pub stats: ExportStats,
+}
+
+/// Wall-clock breakdown of an export (milliseconds). The render thread runs
+/// `prepare` → `render` → `backpressure` in a loop; the writer thread and
+/// FFmpeg run concurrently, so the stages overlap and do not sum to
+/// [`ExportReport::elapsed`]. Whichever of `render` (CPU compositor) or
+/// `backpressure` (waiting for the encoder) dominates is the bottleneck.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ExportStats {
+    /// Encoder selection, including hardware self-tests (first export only).
+    pub select_ms: f64,
+    /// Planning and source resolution: still decode + pre-scale on a cache
+    /// miss, video frame reads (serial).
+    pub prepare_ms: f64,
+    /// Compositing plus conversion to the encoder pixel format (parallel).
+    pub render_ms: f64,
+    /// Time spent converting RGBA to the encoder format, summed over frames.
+    /// Frames are converted concurrently, so this is compared with
+    /// `render_ms` × the number of frames in flight, not with `render_ms`.
+    pub convert_cpu_ms: f64,
+    /// Render thread blocked because the encoder was behind.
+    pub backpressure_ms: f64,
+    /// Writer thread time inside pipe writes to FFmpeg.
+    pub pipe_write_ms: f64,
+    /// From the last frame handed over until FFmpeg exited (flush + mux).
+    pub finalize_ms: f64,
+    /// Raw video bytes sent to FFmpeg.
+    pub bytes_piped: u64,
+    /// Pixel format sent to FFmpeg (`nv12`, `yuv420p`, `uyvy422`, `rgba`).
+    pub pixel_format: String,
 }
 
 /// Rendering engine: a compositor backend plus the shared source cache.
@@ -215,8 +251,9 @@ impl Engine {
         }
         progress(ProgressUpdate::new(0.0, "prepare", "choosing encoder"));
         let choice = encode::choose_encoder(settings)?;
+        let select_ms = ms(started.elapsed());
         let attempt = self.export_with(project, settings, output, &choice, &progress, &cancel, started);
-        match attempt {
+        let mut report = match attempt {
             Err(e) if choice.hardware && !matches!(e, Error::Cancelled) && !cancel.is_cancelled() => {
                 log::warn!("hardware encoder {} failed ({e}); retrying with software", choice.encoder);
                 progress(ProgressUpdate::new(
@@ -224,11 +261,38 @@ impl Engine {
                     "prepare",
                     format!("{} failed, using software encoder", choice.encoder),
                 ));
-                let sw = encode::software_encoder(encode::EncoderCaps::detect()?, settings)?;
-                self.export_with(project, settings, output, &sw, &progress, &cancel, started)
+                let mut sw = encode::software_encoder(encode::EncoderCaps::detect()?, settings)?;
+                sw.notes = choice.notes.clone();
+                sw.notes.push(format!(
+                    "{}: export failed: {}",
+                    choice.encoder,
+                    encode::summarize_stderr(&e.to_string())
+                ));
+                self.export_with(project, settings, output, &sw, &progress, &cancel, started)?
             }
-            other => other,
+            other => other?,
+        };
+        report.stats.select_ms = select_ms;
+        Ok(report)
+    }
+
+    /// Like [`Engine::export`] with a fixed encoder configuration: no
+    /// selection and no software retry. The benchmark uses it to compare
+    /// encoders; build `choice` with [`encode::configure`].
+    pub fn export_with_encoder(
+        &self,
+        project: &Project,
+        settings: &ExportSettings,
+        output: &Path,
+        choice: &EncoderChoice,
+        progress: Progress,
+        cancel: CancelToken,
+    ) -> Result<ExportReport> {
+        FfmpegPaths::get()?;
+        if project.timeline.clips.is_empty() {
+            return Err(Error::Invalid("the timeline is empty".into()));
         }
+        self.export_with(project, settings, output, choice, &progress, &cancel, Instant::now())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -263,20 +327,31 @@ impl Engine {
         let writer = spawn_writer(stdin, rx, recycle_tx);
 
         let pipe_closed = std::cell::Cell::new(false);
-        let render = || -> Result<()> {
+        let mut stats = ExportStats {
+            pixel_format: choice.input.to_string(),
+            ..Default::default()
+        };
+        let convert_ns = AtomicU64::new(0);
+        let mut render = || -> Result<()> {
             let mut next = 0u64;
             let mut outs: Vec<Vec<u8>> = Vec::with_capacity(batch);
             while next < frames {
                 cancel.check()?;
                 let n = ((frames - next) as usize).min(batch);
+                let t = Instant::now();
                 let plans = self.plan_batch(project, &starts, &canvas, fps as f64, next, n, true)?;
+                stats.prepare_ms += ms(t.elapsed());
+                let t = Instant::now();
                 while outs.len() < n {
+                    // Reuse the buffers the writer has finished with.
                     outs.push(recycle_rx.try_recv().unwrap_or_default());
                 }
                 plans
                     .par_iter()
                     .zip(outs.par_iter_mut())
-                    .try_for_each(|(plan, out)| self.render_converted(plan, &canvas, choice.input, out))?;
+                    .try_for_each(|(plan, out)| self.render_converted(plan, &canvas, choice.input, out, &convert_ns))?;
+                stats.render_ms += ms(t.elapsed());
+                let t = Instant::now();
                 for out in outs.drain(..) {
                     // Blocks while the encoder is behind (back-pressure).
                     if tx.send(out).is_err() {
@@ -285,6 +360,7 @@ impl Engine {
                         return Ok(());
                     }
                 }
+                stats.backpressure_ms += ms(t.elapsed());
                 next += n as u64;
                 let elapsed = started.elapsed().as_secs_f64().max(1e-3);
                 progress(ProgressUpdate::new(
@@ -297,12 +373,15 @@ impl Engine {
         };
         let rendered = render();
         drop(tx);
+        let finalize = Instant::now();
         let written = writer.join().unwrap_or_else(|_| Err(err("writer thread panicked")));
         if rendered.is_err() || written.is_err() {
             let _ = child.kill();
         }
         progress(ProgressUpdate::new(0.99, "finalize", "finishing encode"));
         let status = child.wait()?;
+        stats.finalize_ms = ms(finalize.elapsed());
+        stats.convert_cpu_ms = convert_ns.load(Ordering::Relaxed) as f64 / 1e6;
         let stderr = stderr_thread.join().unwrap_or_default();
         let fail = |e: Error| {
             let _ = std::fs::remove_file(output);
@@ -314,8 +393,9 @@ impl Engine {
         if !status.success() {
             return fail(err(format!("ffmpeg ({}) failed: {}", choice.encoder, tail(&stderr, 1200))));
         }
-        if let Err(e) = written {
-            return fail(e);
+        match written {
+            Err(e) => return fail(e),
+            Ok((write_ms, bytes)) => (stats.pipe_write_ms, stats.bytes_piped) = (write_ms, bytes),
         }
         if pipe_closed.get() {
             return fail(err(format!("ffmpeg stopped accepting frames: {}", tail(&stderr, 1200))));
@@ -336,10 +416,19 @@ impl Engine {
             compositor: self.compositor.name().into(),
             has_audio: audio.is_some(),
             output_bytes,
+            encoder_notes: choice.notes.clone(),
+            stats,
         })
     }
 
-    fn render_converted(&self, plan: &FramePlan, canvas: &Canvas, fmt: PixelFormat, out: &mut Vec<u8>) -> Result<()> {
+    fn render_converted(
+        &self,
+        plan: &FramePlan,
+        canvas: &Canvas,
+        fmt: PixelFormat,
+        out: &mut Vec<u8>,
+        convert_ns: &AtomicU64,
+    ) -> Result<()> {
         let len = canvas.width as usize * canvas.height as usize * 4;
         if fmt == PixelFormat::Rgba {
             out.resize(len, 0);
@@ -351,7 +440,9 @@ impl Engine {
         rgba.resize(len, 0);
         let r = self.compositor.render(plan, canvas, &mut rgba);
         if r.is_ok() {
+            let t = Instant::now();
             color::convert(&rgba, canvas.width, canvas.height, fmt, out);
+            convert_ns.fetch_add(t.elapsed().as_nanos() as u64, Ordering::Relaxed);
         }
         RGBA_SCRATCH.with(|s| *s.borrow_mut() = rgba);
         r
@@ -452,16 +543,30 @@ fn drain_stderr(child: &mut Child) -> JoinHandle<String> {
     })
 }
 
-fn spawn_writer(mut stdin: std::process::ChildStdin, rx: Receiver<Vec<u8>>, recycle: SyncSender<Vec<u8>>) -> JoinHandle<Result<()>> {
+fn ms(d: Duration) -> f64 {
+    d.as_secs_f64() * 1000.0
+}
+
+/// Writes frames to FFmpeg and hands the buffers back for reuse. Returns
+/// (milliseconds spent inside pipe writes, bytes written).
+fn spawn_writer(
+    mut stdin: std::process::ChildStdin,
+    rx: Receiver<Vec<u8>>,
+    recycle: SyncSender<Vec<u8>>,
+) -> JoinHandle<Result<(f64, u64)>> {
     std::thread::Builder::new()
         .name("premiere-encoder-writer".into())
         .spawn(move || {
+            let (mut busy, mut bytes) = (Duration::ZERO, 0u64);
             for frame in rx {
+                let t = Instant::now();
                 stdin.write_all(&frame).map_err(|e| err(format!("writing to ffmpeg: {e}")))?;
+                busy += t.elapsed();
+                bytes += frame.len() as u64;
                 let _ = recycle.try_send(frame);
             }
             stdin.flush()?;
-            Ok(())
+            Ok((ms(busy), bytes))
         })
         .expect("spawn writer thread")
 }
