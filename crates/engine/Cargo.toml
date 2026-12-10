@@ -5,6 +5,14 @@ edition.workspace = true
 license.workspace = true
 description = "PremiereAI video engine: compositor, effects, transitions, audio mix, FFmpeg encoding"
 
+[features]
+default = ["ffmpeg"]
+# Locate and spawn the `ffmpeg` / `ffprobe` binaries (desktop). Without it
+# (the iOS / Android builds of premiere-ffi) every FFmpeg-backed function
+# fails with `Error::Unsupported` instead of spawning a process; still
+# images, compositing and frame rendering work unchanged.
+ffmpeg = []
+
 [dependencies]
 premiere-core.workspace = true
 anyhow.workspace = true

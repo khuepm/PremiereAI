@@ -20,6 +20,12 @@ required-features = ["cli"]
 
 [dependencies]
 premiere-core.workspace = true
+# Without the `ffmpeg` feature: the mobile builds never look for or spawn
+# FFmpeg. Video frames come from the platform (`VideoFrameProvider`).
+premiere-engine.workspace = true
+premiere-ai.workspace = true
+image.workspace = true
+log.workspace = true
 thiserror.workspace = true
 serde_json.workspace = true
 uniffi.workspace = true
