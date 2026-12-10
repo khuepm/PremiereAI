@@ -237,7 +237,7 @@ fn edge_sample(data: &[u8], sw: i64, sh: i64, s: f64, u: f64, v: f64) -> Option<
 pub fn fill(dst: &mut [u8], rgb: [u8; 3]) {
     let px = [rgb[0], rgb[1], rgb[2], 255];
     dst.par_chunks_mut(256 * 1024).for_each(|c| {
-        for p in c.chunks_exact_mut(4) {
+        for p in c.as_chunks_mut::<4>().0 {
             p.copy_from_slice(&px);
         }
     });

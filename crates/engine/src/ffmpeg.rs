@@ -24,6 +24,20 @@ pub struct FfmpegPaths {
 
 const EXE: &str = if cfg!(windows) { ".exe" } else { "" };
 
+/// A `Command` for a console tool that does not flash a console window
+/// when spawned from the GUI app on Windows.
+pub(crate) fn tool_command(program: &Path) -> Command {
+    #[allow(unused_mut)]
+    let mut cmd = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
 fn exe(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{name}{EXE}"))
 }
@@ -99,14 +113,14 @@ impl FfmpegPaths {
     }
 
     pub fn ffmpeg_cmd(&self) -> Command {
-        let mut c = Command::new(&self.ffmpeg);
+        let mut c = tool_command(&self.ffmpeg);
         c.args(["-hide_banner", "-nostdin", "-loglevel", "error"]);
         c.stdin(Stdio::null());
         c
     }
 
     pub fn ffprobe_cmd(&self) -> Command {
-        let mut c = Command::new(&self.ffprobe);
+        let mut c = tool_command(&self.ffprobe);
         c.args(["-v", "error"]);
         c.stdin(Stdio::null());
         c

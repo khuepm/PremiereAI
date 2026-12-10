@@ -377,7 +377,7 @@ fn encoder_command(
     output: &Path,
 ) -> Result<Command> {
     let tools = FfmpegPaths::get()?;
-    let mut cmd = Command::new(&tools.ffmpeg);
+    let mut cmd = crate::ffmpeg::tool_command(&tools.ffmpeg);
     cmd.args(["-hide_banner", "-loglevel", "error", "-y"]);
     cmd.args(&choice.global_args);
     let yuv = choice.input.is_yuv();

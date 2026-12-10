@@ -24,7 +24,8 @@ pub fn apply(filter: &Filter, buf: &mut [u8], w: u32, h: u32, seed: u64) {
 }
 
 fn par_pixels(buf: &mut [u8], f: impl Fn(&mut [u8]) + Sync) {
-    buf.par_chunks_mut(64 * 1024).for_each(|c| c.chunks_exact_mut(4).for_each(&f));
+    buf.par_chunks_mut(64 * 1024)
+        .for_each(|c| c.as_chunks_mut::<4>().0.iter_mut().for_each(|p| f(p)));
 }
 
 fn lut(f: impl Fn(f32) -> f32) -> [u8; 256] {
@@ -92,7 +93,7 @@ fn vignette(buf: &mut [u8], w: u32, h: u32, amount: f32) {
         .collect();
     buf.par_chunks_mut(w as usize * 4).enumerate().for_each(|(y, row)| {
         let ny = ((y as f32 + 0.5) / h as f32 * 2.0 - 1.0).powi(2);
-        for (p, nx) in row.chunks_exact_mut(4).zip(&nx) {
+        for (p, nx) in row.as_chunks_mut::<4>().0.iter_mut().zip(&nx) {
             let g = gains[(((nx + ny) * 512.0) as usize).min(1024)];
             for ch in &mut p[..3] {
                 *ch = ((*ch as u32 * g) >> 8) as u8;
@@ -118,7 +119,7 @@ fn grain(buf: &mut [u8], w: u32, amount: f32, seed: u64) {
     let seed = hash(seed.wrapping_add(1));
     buf.par_chunks_mut(w as usize * 4).enumerate().for_each(|(y, row)| {
         let mut state = hash(seed ^ (y as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
-        for p in row.chunks_exact_mut(4) {
+        for p in row.as_chunks_mut::<4>().0 {
             // xorshift per pixel; triangular-ish noise from two bytes.
             state ^= state << 13;
             state ^= state >> 7;
@@ -141,7 +142,7 @@ fn letterbox(buf: &mut [u8], w: u32, h: u32, aspect: f32) {
     let total = h as usize * row;
     for range in [0..bar * row, total - bar * row..total] {
         buf[range].par_chunks_mut(64 * 1024).for_each(|c| {
-            for p in c.chunks_exact_mut(4) {
+            for p in c.as_chunks_mut::<4>().0 {
                 p.copy_from_slice(&[0, 0, 0, 255]);
             }
         });

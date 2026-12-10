@@ -35,7 +35,7 @@ pub fn premultiply_in_place(buf: &mut [u8]) -> bool {
     buf.par_chunks_mut(64 * 1024)
         .map(|chunk| {
             let mut opaque = true;
-            for px in chunk.chunks_exact_mut(4) {
+            for px in chunk.as_chunks_mut::<4>().0 {
                 let a = px[3] as u32;
                 if a != 255 {
                     opaque = false;
@@ -52,7 +52,7 @@ pub fn premultiply_in_place(buf: &mut [u8]) -> bool {
 /// Converts premultiplied RGBA back to straight alpha in place.
 pub fn unpremultiply_in_place(buf: &mut [u8]) {
     buf.par_chunks_mut(64 * 1024).for_each(|chunk| {
-        for px in chunk.chunks_exact_mut(4) {
+        for px in chunk.as_chunks_mut::<4>().0 {
             let a = px[3] as u32;
             if a != 255 && a != 0 {
                 for c in &mut px[..3] {
