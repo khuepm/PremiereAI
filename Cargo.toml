@@ -1,0 +1,53 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/media-sources", "crates/engine", "crates/ai", "crates/app", "crates/ffi"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+authors = ["khuepm"]
+repository = "https://github.com/khuepm/PremiereAI"
+
+[workspace.dependencies]
+premiere-core = { path = "crates/core" }
+premiere-media-sources = { path = "crates/media-sources" }
+premiere-engine = { path = "crates/engine" }
+premiere-ai = { path = "crates/ai" }
+
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+log = "0.4"
+dirs = "6"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+ureq = { version = "2", features = ["json"] }
+base64 = "0.22"
+tempfile = "3"
+gpui = "0.2.2"
+tiny_http = "0.12"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+open = "5"
+sha2 = "0.10"
+getrandom = "0.3"
+url = "2"
+uniffi = "0.33"
+rayon = "1.10"
+fast_image_resize = { version = "6", default-features = false }
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+
+[patch.crates-io]
+# See vendor/README.md
+xattr = { path = "vendor/xattr" }

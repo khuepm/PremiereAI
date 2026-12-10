@@ -1,0 +1,20 @@
+[package]
+name = "premiere-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "PremiereAI video engine: compositor, effects, transitions, audio mix, FFmpeg encoding"
+
+[dependencies]
+premiere-core.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+log.workspace = true
+dirs.workspace = true
+image.workspace = true
+rayon.workspace = true
+fast_image_resize = { workspace = true, features = ["rayon"] }
+
+[dev-dependencies]
+tempfile.workspace = true

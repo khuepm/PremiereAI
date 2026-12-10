@@ -1,0 +1,24 @@
+[package]
+name = "premiere-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "PremiereAI desktop app (GPUI)"
+
+[[bin]]
+name = "premiereai"
+path = "src/main.rs"
+
+[dependencies]
+premiere-core.workspace = true
+premiere-media-sources.workspace = true
+premiere-ai.workspace = true
+premiere-engine.workspace = true
+image.workspace = true
+futures = "0.3"
+serde_json.workspace = true
+gpui.workspace = true
+anyhow.workspace = true
+log.workspace = true
+rust-embed = "8"
+unicode-segmentation = "1"

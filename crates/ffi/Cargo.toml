@@ -1,0 +1,29 @@
+[package]
+name = "premiere-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "UniFFI bindings exposing the PremiereAI core to Swift and Kotlin"
+
+[lib]
+name = "premiere_ffi"
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[features]
+# Enables the `uniffi-bindgen` binary used by scripts/gen-bindings.sh.
+cli = ["uniffi/cli"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["cli"]
+
+[dependencies]
+premiere-core.workspace = true
+thiserror.workspace = true
+serde_json.workspace = true
+uniffi.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+anyhow.workspace = true
