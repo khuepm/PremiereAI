@@ -144,12 +144,42 @@ h264_vaapi: self-test failed: ffmpeg exited with exit status: 234: [AVHWDeviceCo
 
 ## Results: macOS (Apple Silicon, `macos-15` GitHub runner)
 
-**Pending CI run.** `.github/workflows/bench-macos.yml` runs
-`bench_render --seconds 10 --json bench.json --check-hw` on `macos-15` with
-Homebrew FFmpeg and writes the tables to the job summary (artifact
-`bench-macos`). Copy them here once it has run. GitHub's macOS runners are
-virtual machines; VideoToolbox there may run with `-allow_sw 1` on Apple's
-software encoder, so runner numbers are a lower bound for a real Mac.
+Measured by `.github/workflows/bench-macos.yml`
+(`bench_render --seconds 10 --json bench.json --check-hw`), run 48496085259 on
+commit e47b74d. Machine: Apple M1 (Virtual), 3 logical cores, 7 GiB, macOS
+15.8.2, Homebrew FFmpeg 9.1. GitHub's macOS runners are virtual machines, so
+treat these as a lower bound for a real Mac; nothing here was measured on
+physical hardware.
+
+All three VideoToolbox encoders passed their self-test and were selected with
+no fallback (`hardware check: ok`).
+
+Export of the 10 s slideshow (4 photos, 3 transitions), 1080p30, quality 0.75,
+300 frames; the compositor alone renders this project at 130.6 fps:
+
+| Codec | Encoder | Input | fps | Total ms |
+|---|---|---|---|---|
+| H.264 | h264_videotoolbox | nv12 | 105.1 | 2855 |
+| H.264 | libx264 | yuv420p | 27.9 | 10734 |
+| HEVC | hevc_videotoolbox | nv12 | 81.2 | 3694 |
+| HEVC | libx265 | yuv420p | 14.9 | 20068 |
+| ProRes | prores_videotoolbox | uyvy422 | 59.4 | 5047 |
+| ProRes | prores_ks | rgba | 15.0 | 20008 |
+| H.264 via `Engine::export` (auto) | h264_videotoolbox | nv12 | 94.9 | 3163 |
+
+Hardware encoding is 3.8x (H.264), 5.4x (HEVC) and 4.0x (ProRes) faster than
+the software encoder on the same runner. With VideoToolbox the export is
+limited by the compositor (render+convert 2581 of 2855 ms for H.264), not by
+the encoder.
+
+Compositor only: Ken Burns 1080p 203.6 fps, 4K 60.9 fps, slideshow with
+motions and transitions 144.1 fps; RGBA to nv12 535 fps, to uyvy422 1347 fps.
+
+Hardware decode did **not** help on this runner: a 1080p30 clip decoded and
+composited at 59.2 fps with `-hwaccel videotoolbox` against 83.0 fps in
+software. The cause was not investigated (frame download from the hardware
+surface, or the VM); it needs a measurement on a physical Mac before hardware
+decode is kept as the macOS default.
 
 ## Where the time goes (CPU path)
 
