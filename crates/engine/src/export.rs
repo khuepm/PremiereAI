@@ -395,7 +395,7 @@ fn encoder_command(
     }
     cmd.args(["-f", "rawvideo", "-pix_fmt", choice.input.ffmpeg_name()])
         .args(["-s", &format!("{width}x{height}"), "-framerate", &fps.to_string()])
-        .args(["-thread_queue_size", "64", "-i", "pipe:0"]);
+        .args(["-i", "pipe:0"]);
     if let Some(a) = audio {
         for input in &a.inputs {
             if input.stream_loop {
