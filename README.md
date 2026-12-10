@@ -10,7 +10,7 @@ The app is fully native — **no WebView**. Rust carries the product (project fo
 | iPhone, iPad | SwiftUI over UniFFI |
 | Android | Kotlin Compose over UniFFI |
 | Video engine, AI, project format | Rust |
-| Encoding | FFmpeg (VideoToolbox on macOS) |
+| Encoding | FFmpeg on desktop (VideoToolbox on macOS); AVFoundation / MediaCodec on mobile |
 
 ## Workspace
 
@@ -21,7 +21,7 @@ crates/engine          compositor, effects, transitions, music mix, encoding
 crates/ai              Claude / ChatGPT, motion generation, transparent images, Jev decisions, AI director
 crates/app             GPUI desktop app and the headless premiere-cli
 crates/ffi             UniFFI bindings for the mobile apps
-mobile/                SwiftUI and Compose skeletons
+mobile/                iOS (SwiftUI) and Android (Compose) apps
 ui/stitch_video        design mockups (Obsidian Flow design system)
 docs/                  architecture notes and research
 ```
@@ -63,6 +63,25 @@ Everything works without API keys using the built-in planner. Keys and connectio
 | Jev endpoint + token | Delegating creative decisions — see `docs/jev-protocol.md` |
 | Google OAuth client | Drive and Photos — see `docs/media-sources.md` |
 
+### Mobile
+
+The iOS and Android apps follow the same flow (Ingest, AI Draft, Editor, Export, Settings) over the
+Rust core through UniFFI. They use the system photo / file pickers and the platform video decoders and
+encoders, with no FFmpeg on the device.
+
+```bash
+# Android: needs the Android SDK + NDK and cargo-ndk
+scripts/build-android.sh && scripts/gen-bindings.sh
+(cd mobile/android && ./gradlew :app:assembleDebug)
+
+# iOS: needs macOS, Xcode 16 and XcodeGen
+scripts/build-ios.sh
+(cd mobile/ios && xcodegen generate && open PremiereAI.xcodeproj)
+```
+
+The Android app builds. The iOS app has not been compiled yet: its first build is the `Mobile` CI
+workflow. See `docs/mobile.md` for details and current limits (music export, beat sync, cloud sources).
+
 ### Headless
 
 ```bash
@@ -75,7 +94,7 @@ cargo run -p premiere-app --release --bin premiere-cli -- --out video.mp4 --brie
 - `docs/engine-research.md`, `docs/render-performance.md` — video engine choices and benchmarks
 - `docs/ai.md`, `docs/jev-protocol.md` — AI features and the Jev decision protocol
 - `docs/media-sources.md` — Google, phone and device sources
-- `docs/mobile.md` — UniFFI bindings for SwiftUI and Compose
+- `docs/mobile.md` — iOS and Android apps: FFI surface, build steps, limitations
 
 ## Design
 
